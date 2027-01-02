@@ -34,7 +34,7 @@
   the same `Grants` a ticket gives). When the plan said so (`Planner.at_end`), the operation it
   `ends_with` is run there and then, with the status `running`, and once more as the call ends,
   whatever ended it.
-- Cursors (fetch_many): a call that leaves a cursor open is one run, `running` until the
+- Cursors (fetch_many; `_cursors.py`): a call that leaves one open is one run, `running` until the
   cursor closes; its id is the run's. `next_batch` and `close_cursor` go to the executor
   inside that run (its log, its secrets, its effects' parent) and are no runs of their own;
   the step that closes the cursor finishes the run (its `rows` and `batches`). A cursor its

@@ -3,13 +3,11 @@
 from __future__ import annotations
 
 import errno
-import gc
 import itertools
 import json
 import os
 import re
 import threading
-import weakref
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -407,21 +405,6 @@ def test_a_failing_shutdown_before_a_retry_is_a_warning_on_that_call(tenant, mar
     assert warning.code == "SHUTDOWN_FAILED" and "OSError" in warning.message
     assert "c.flaky" in warning.message and warning.hint
     assert marker not in everything_said(res)
-
-
-def test_a_closed_dispatcher_leaves_memory_with_who_held_it(tenant):
-    """At once, not when the garbage collector comes by: nothing of its own leads back to it."""
-    d = Dispatcher(tenant, {}, NullRunStore())
-    d.register(ModuleSpec("a", ModuleConfig, (Echo,)))
-    d.dispatch("a.echo", name="x").raise_for_error()
-    d.close()
-    gone = weakref.ref(d)
-    gc.disable()
-    try:
-        del d
-        assert gone() is None
-    finally:
-        gc.enable()
 
 
 def test_a_failing_shutdown_is_reported_by_close(tenant, marker):

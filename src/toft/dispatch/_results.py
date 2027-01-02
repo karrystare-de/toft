@@ -20,6 +20,8 @@ from toft.dispatch.loaded import updated
 
 
 def result_of(run_id: str, operation: str, o: Outcome) -> ExecutionResult:
+    """What the call of run `run_id` gives for what its handler gave: INVALID_RESULT when a metric is
+    no number."""
     bad = _not_a_metric(o.metrics)
     if bad is not None:
         return ExecutionResult.failed(run_id, operation, _invalid_metric(run_id, operation, bad))
