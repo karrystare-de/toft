@@ -23,8 +23,10 @@ Plugin `toft-query` (import `toft_query`), module `query`.
 | `query.fetch_all` | main | S0 | Run a saved query and get every row, up to max_rows, or write them all to a lake table. |
 | `query.fetch_many` | main | S0 | Run a saved query and read its rows in batches, with a cursor to step and close. |
 | `query.fetch_one` | main | S0 | Run a saved query and get its first row, as a one-row table. |
+| `query.forget` | main | S1 | Forget what was typed for a query's binds last: it is gone from the query's catalog. |
 | `query.list` | main | S0 | List the queries by name: the tenant's, then, from a tenant, personal's (personal:NAME). |
-| `query.needs_runs` | main | S0 | Tell the last fetch of each saved query: when it ran last, and how that went. |
+| `query.needs_runs` | main | S0 | Tell the last fetches of each saved query: when it ran last, and how that went. |
+| `query.overview` | main | S0 | Tell all that a page shows of each query, and of a walk through them (console only). |
 | `query.reads` | main | S0 | Tell which saved queries over the lakes read a lake table, or a table of a lake. |
 | `query.remember` | main | S1 | Keep what the runs of a query, or of Scratch, were given last, for its page to have again. |
 | `query.rename` | main | S1 | Give a query another name; its revisions, tags and links stay with it. |
@@ -34,6 +36,7 @@ Plugin `toft-query` (import `toft_query`), module `query`.
 | `query.tally` | main | S0 | Count the level's saved queries (modules only). |
 | `query.text` | main | S0 | The SQL of a query's revision, for an operation or a job's plan that asks for it. |
 | `query.typed` | main | S0 | Show the draft of a query, of new or of scratch: its text, and the revision it is from. |
+| `query.values` | main | S0 | Give the page of a query what was typed for its binds last, by their names (console only). |
 
 ## Features
 
@@ -54,8 +57,8 @@ Plugin `toft-query` (import `toft_query`), module `query`.
   ```sh
   toft query save orders --file orders.sql --engine postgres --description "Orders of a region"
   toft query save today "SELECT count(*) FROM orders" --engine postgres
-  toft query show orders                       # its SQL, its binds, its revisions (--rev 1)
-  toft query list
+  toft query show orders                       # its SQL, its binds, its last runs, its revisions (--rev 1)
+  toft query list                              # each with how its last run went, and how often it ran
   toft query search "region amount"            # every word: a name first, then what it says
   toft query search --sql "customer_id"        # in the SQL alone, with the number of the line that has it
   toft query search --sql "customer_id" --wide # and with that line
@@ -171,9 +174,59 @@ Plugin `toft-query` (import `toft_query`), module `query`.
     from a tenant but not changed there.
   - **A query that was archived or deleted** keeps its draft: the doctor notes it (`DRAFT_LEFT`), and
     how to read it and throw it away.
-- **What a query was run with last**: the console's page also keeps the profile, the rows at a time
-  and whether each value is a text, a number, a date or true or false. It makes no revision and no
-  run, and no value is in it.
+- **How a query is used.** `list` says of each what it runs on (`runs_on`, a profile or
+  `the lakes`, and the `environment` of the profile), how its last run went (`last_status`, `last_run_at`, `last_rows`, `last_seconds`, `last_code`,
+  `last_from`), how often it ran in the last 30 days (`runs_30d`) and whether it is `pinned`. `show` says
+  that too, of a profile as `profile`, with its last five `runs` and who uses it (`used_by`): pipelines and presets that run it,
+  notebooks that did, and documents, tasks and other things that link to it.
+
+  ```sh
+  toft query list --brief                      # only the queries: it asks nobody how they are used
+  toft query list --wide                       # every column, in a narrow terminal too
+  ```
+
+  - **A narrow terminal** has the columns that matter most, as many as fit, and a hint names the others.
+    A pipe and `--json` have them all.
+  - **A pipeline's runs count.** A step that ran the text of a query is a run of it. A dry run is none.
+  - **The profile** is the one that its page was given last, else that of its last run, one in a
+    pipeline too.
+  - **What nobody can tell is said:** a pipeline that can't be read may run any query, so that is a
+    warning (`USES_UNSURE`).
+  - **A notebook** is told by its place in the tenant's notebooks folder (`q3/orders.ipynb`), with its id. Of
+    one that is anywhere else you get the file's name, without its folder.
+  - **One of personal's** runs in personal alone. So a tenant that reads it has nothing of its runs, only
+    whether it is pinned there and what links to it.
+  - **`toft runs gc` leaves the last five fetches of each query,** and the last run of each pipeline. It
+    takes runs of the last 30 days only when you tell it a shorter time; `runs_30d` counts what is there.
+- **Where a search found it.** `found_in` says for each hit which of `name`, `tags`, `description` and
+  `sql` has the words.
+- **What a query was run with last**: toft keeps the profile, the rows at a time, and what was typed for
+  each bind, so that it all stands on the query's page the next day. It makes no revision and no run. The
+  page in `toft console` gives no value yet; the one that lists the queries as a catalog will.
+
+  ```sh
+  toft query show orders                       # `kept_binds`: of which binds a value is kept
+  toft query forget orders                     # forget what was typed
+  toft query save orders --file orders.sql --engine postgres --secret region   # never keep this one
+  ```
+
+  - **The values are kept with this query alone,** in the catalog of the level they were typed in, in
+    the clear. Run history never has one, nor has a log or a message. Only the query's page in the
+    console gives them and gets them: a notebook, a script, a command (`--json` too) and another module
+    are refused (`CONSOLE_ONLY`), and `toft query show` says for which binds there is one. A tenant that
+    reads a query of personal is told nothing of this. A copy made by promote or *Use here* starts with
+    none. This prevents mistakes, not hostile code: a program that runs as you can read your files.
+  - **Some are never kept:** that of a bind marked secret (`--secret NAME`, one or more; `--secret ""`
+    takes every mark away), that of a bind whose name says it (`password`, `token`), one that looks like a
+    credential, one that holds a secret of the vault, and one longer than 4,000 bytes. The page is told
+    of which bind none is kept, and no more of a value than that it may be a secret.
+  - **They go** when you say `forget`, and with the bind: when a later revision marks it secret, or has no
+    bind of that name (one that is renamed starts empty). What goes is written over in the catalog's file.
+  - **They share the query's trash.** An archived query keeps them and has them again when it comes back;
+    `forget` with the name it had forgets them there too. toft itself removes no query for good. Of one that is gone all the
+    same, `toft query doctor --repair` forgets them (`VALUES_LEFT`).
+  - **A backup has them,** as it has the query, and bringing it back brings them back. A backup from before
+    you said `forget` still holds them.
 - **What changed last.** `toft query list --wide` (`search` too) adds how many lines the latest
   revision added to the one saved before it and removed from it (`added`, `removed`), and the first
   of them (`changed`). `show` says it of each revision. One that was saved before toft counted has

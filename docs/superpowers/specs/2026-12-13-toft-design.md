@@ -561,6 +561,9 @@ and triggers.
 - **Credentials, connection strings or bound values in results, messages, run history, logs,
   saved pipelines, presets, run reports or the console.** This is a standing rule. The console
   never shows a secret, and a secret copied from the vault never lands in clipboard history.
+  It has one exception *(owner, 2027-01-01)*: a query's page in the console has again what was typed
+  there last for its parameters, unless one is marked secret or may be one. It is kept with the query
+  alone. Only that page gets it (`query.values`), and no cell, command, `--json`, run or module does.
 - **Documents kept as the source of truth in project folders** (ADR 0003).
 - **A saved pipeline that silently depends on the notebook that made it:** its variables,
   imports or working directory.
@@ -2391,7 +2394,8 @@ after it.
   ticket 99)*), `runs.log`, `runs.cancel`, `runs.rerun`,
   `runs.preset_save`, `runs.preset_run`, `runs.presets` and `runs.preset_show`; and for modules,
   hidden, `runs.touching` (the last runs that changed one of each group of artifacts) and
-  `runs.named` (what some runs were) *(ticket 64)*, and `runs.ended` (those that ended well since a
+  `runs.named` (what some runs were) *(ticket 64)*, `runs.ran` (for each thing that some operations ran, how
+  often, its last runs, and the notebooks and presets that ran it) *(ticket 192)*, and `runs.ended` (those that ended well since a
   moment, for what an undo would go back past) *(ticket 118)*, `runs.failures` (those that need a
   look since a moment, for Today) *(ticket 60)* and `runs.log_find` (the next line of a log that
   has some words) *(ticket 127)*. A job that goes on though the call which started it is over (the
@@ -2500,7 +2504,7 @@ that its runs go. `plugins/README.md` tells its author.
 | `artifacts`: toft's own `produced_by` link, from a lake table to each pipeline run that wrote it (`links.written_by` says who made one) | the table's links | nothing: it goes with the run, right before it (`artifacts.forget_runs`). A kill in between leaves a run without its link, which the next gc takes. One that the owner makes too is the owner's from then on, and holds the run |
 | `artifacts`: a draft's `run_id` | whether the save of what was typed went well | the run, as long as the draft is there |
 | `pipeline`: its index of runs | each pipeline's runs, with their steps and writes | each pipeline's last run, and one whose end the index was not told; of the others the index says enough by itself |
-| `query`: none, it asks `runs.latest` | when each query ran last, and how | each query's last run |
+| `query`: none, it asks `runs.ran`, and the console `runs.latest` | when each query ran last, and how; its last five runs | each query's last five fetches *(ticket 192)*; what came meanwhile is asked of the last one alone |
 | `vault`: none, it asks `runs.latest` | how each profile's last test went | that test |
 | `db`, `dataset`: none, Scratch asks `runs.latest` | the last six texts that ran, which nothing else keeps | the newest run of each of the last six on a profile, and of the last six over the lakes |
 | `dataset`: the commits in a table's own log | which run wrote each version | each table's last write, and its last check by its contract; an older version keeps its time and operation |
@@ -7052,8 +7056,11 @@ Ported from `git show dc3289409f21:src/debox/queries/`; built in ticket 72.
   - **Its rows go into a lake table** with `dataset.write_query(saved_query=...)` *(ticket 159)*, which asks
     for the text by the name, as a pipeline's step does. A query of a database has its own way there
     (`query.fetch_all(to=)`), and is `ENGINE_MISMATCH` with that command.
-  - **Left for later:** what the catalog page asks (tickets 192 and 171), and the tables that a query reads
-    in the notes of its copy, as a pipeline's are (ticket 192).
+  - **Its copy says which tables it reads** *(ticket 192)*, as a pipeline's does: promoted alone or taken with
+    "Use here", with a note of each that the other level has none of. They are the names that stand in a
+    `FROM` (`toft.core.sql_text.tables_in_a_from`). The wider rule of "who reads a table" would name a column
+    here (`o.id`), and a note that is false is worse than none.
+  - **Left for later:** the catalog page (ticket 171).
 - **Operations:**
   - `save(name, sql, engine, file=None, description=None)`, which registers a `query` artifact.
     The SQL is `sql` or in `file`, an outside path read as UTF-8 (`SQL_NOT_UTF8`), so that no
@@ -7063,8 +7070,11 @@ Ported from `git show dc3289409f21:src/debox/queries/`; built in ticket 72.
   - `show(name, rev=None)`, `list`, `search(text)`, `diff(name, a, b)`, `rename(name, to)`. A
     search looks for each word in the names, descriptions and tags (as part of one) and in the
     latest SQL (as whole words), in any case and without marks: what has them as they were typed
-    first, then a name. A diff is
+    first, then a name. Each hit says where the words are (`found_in`: name, tags, description, sql)
+    *(ticket 192)*. A diff is
     `difflib`'s, within a bound on its steps; past it the report says `coarse`;
+  - `forget(name)`: what was typed for its binds last is gone *(ticket 192)*;
+  - `overview(names=None)`: hidden, for the console's page (see "How a query is used");
   - `doctor(repair=False)`: the search index out of step (repair makes it again), files no row
     names (repair reads them in as revisions), revisions whose file is gone or changed, and
     from a tenant an outdated personal catalog;
@@ -7110,9 +7120,53 @@ Ported from `git show dc3289409f21:src/debox/queries/`; built in ticket 72.
     a restore the drafts are the backup's, and no text of a page from before follows them.
   - A draft whose query was archived or is gone stays, and `doctor` notes it (`DRAFT_LEFT`). It is no
     finding: only its writer knows whether to throw it away.
-- **What a query was run with last** *(ticket 120)*: `query.remember` keeps the profile's name, the rows
-  at a time and the kind of each value with the query, for its page. No revision, no run, and never
-  a value; "null" and "an empty text" are values.
+- **How a query is used** *(ticket 192)*: what it runs on, its last runs, how often it ran in 30 days,
+  whether it is pinned, and who uses it. `toft_query.usage` is the one place that joins this, and `list`,
+  `show` and `overview` say it alike. It asks by child reads, which leave no run: `runs.ran`,
+  `pipeline.ran_queries` (when that plugin is there), `artifacts.find`, `artifacts.linked`, `vault.list` and
+  `work.list`.
+  - **One question for the whole list, never one for each query,** neither to another module nor to a
+    database. An index of history has what each run was of: the id that its report kept, else the name it was
+    asked for, the notebook's file name and the second it began. No value of a bind is in it.
+  - **200 ms for 2,000 queries with 50,000 runs** hold for `list` (120 ms in the middle, 95 at best) and for
+    `show` (32). `overview` of all 2,000, with each text, is at that limit: 200 in the middle, 147 at best, and
+    over it on a busier computer. The page asks it once, and `overview` of one takes 57. This was measured on
+    a Ryzen 7 6800H that was 40 to 50 % busy.
+  - **A run counts by its query's id.** One that kept no id counts by the name, if it came after the query was
+    made: the name may have been another's before. A pipeline's step counts for the query whose text it ran,
+    whatever the query was called then, and its profile is what the query ran on as any run's is: nobody is
+    to take a query for one of the test database when it last ran in production.
+  - **A notebook is told by its place** in the tenant's folder, as its artifact is named, and with its id. A run
+    keeps the name of its file alone, which several can have: its session has the path (`sessions.notebooks`).
+    Of one that is anywhere else the file's name is told, and no folder.
+  - **One of personal's, seen from a tenant,** runs in personal alone, so nothing of its runs is told there. What
+    links to it is: the tenant's own documents and tasks can be about it.
+  - **The page asks once** (`query.overview`), so a walk through the list asks for nothing. It has the last
+    five runs of each query where there are up to 500, and the newest one where there are more (`last` says
+    which). To read five of each of 2,000 takes longer than all the rest, so the page then asks
+    `query.show` of the one it shows *(call)*.
+  - Rejected: a count kept beside each query, written at each run. It would have to follow every clean-up,
+    undo and restore of the history, and would be wrong after one that it missed.
+  - **A terminal that is too narrow** has the columns that matter most, and a hint names the others
+    (`Handler.shows_first`, for any listing) *(call)*. What a search found is one of them: it is cut around its
+    hit rather than left out.
+- **What a query was run with last** *(tickets 120 and 192)*: `query.remember` keeps the profile's name, the
+  rows at a time, the kind of each value and the value itself with the query, for its page. No revision and
+  no run.
+  - **The values are in one table, `binds`,** of the level they were typed in, and in nothing else: no run, no
+    log, no message and no other report. This is the one exception to the standing rule ("Anti-goals"). `show`
+    and `overview` say of which binds one is kept (`kept_binds`), by name. Each call gives all the values there
+    are; one that isn't given goes.
+  - **A page of the console alone gives a value and gets one** (`query.values`, which leaves no run):
+    `refuse_unless_console` refuses a notebook, a script, a terminal, a runtime and every module, also in the
+    console's own session (`CONSOLE_ONLY`). Whether a value was kept says something of it, so nobody else may
+    ask either. It prevents mistakes, not hostile code: Python that runs as the owner can open a session as the
+    console does, and can read the catalog and the keyring without one.
+  - **Never kept:** a bind marked secret (`query.save(secret=[...])`, or a name that says so), a text that looks
+    like a credential or holds a secret of the vault (`vault.holds_secret`), and one over 4,000 bytes. When the
+    vault can't tell, none is kept. These three are one answer (`may_be_secret`), so that it confirms no guess.
+  - **What goes is gone from the file:** the catalog writes over what it deletes (`secure_delete`), and its log
+    is emptied after it. A backup of before has it still.
 - **`@last`** is the query saved or renamed last: a read and a fetch name no artifact, as
   toft's other reads.
 - **Levels.** From a tenant, personal's queries are read as `personal:NAME`; changing one is

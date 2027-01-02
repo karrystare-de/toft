@@ -131,7 +131,7 @@ class NamedArtifacts:
         them out."""
         return self._find(name=PREFIX if personal else None, status=status)
 
-    def _called(self, name: LevelName) -> list[NamedArtifact]:
+    def called(self, name: LevelName) -> list[NamedArtifact]:
         """Those called `name`, whatever their status, the newest change first;
         CATALOG_OUTDATED when personal's artifacts catalog, which has them, is, and LEVEL_MISSING
         when personal's folder is gone."""
@@ -141,11 +141,11 @@ class NamedArtifacts:
 
     def active(self, name: LevelName) -> NamedArtifact | None:
         """The active one called `name`: a name is that of one active artifact at most."""
-        return _active(self._called(name))
+        return _active(self.called(name))
 
     def found(self, name: LevelName) -> NamedArtifact:
         """The active one `name` names, or its refusal."""
-        called = self._called(name)
+        called = self.called(name)
         found = _active(called)
         if found is None:
             raise self._inactive(called[0]) if called else self._unknown(name)

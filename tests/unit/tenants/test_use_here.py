@@ -49,7 +49,8 @@ def note(s: Session, title: str = "Order rules", text: str = "# Rules\n", **more
 
 
 def query(s: Session, name: str = "orders", sql: str = "SELECT 1", **more: Any) -> str:
-    return ok(s.dispatch("query.save", name=name, sql=sql, engine="sqlite", **more)).report["id"]
+    more = {"engine": "sqlite", **more}
+    return ok(s.dispatch("query.save", name=name, sql=sql, **more)).report["id"]
 
 
 def pipeline(s: Session, name: str = "daily", *more: dict[str, Any], source: Any = None) -> str:
@@ -95,6 +96,14 @@ def test_a_query_of_personal_s_becomes_the_tenant_s_own(s, personal):
     assert (shown["description"], shown["count"]) == ("What came in", 1)
     assert ok(s.dispatch("artifacts.get", id=made["id"])).report["tags"] == ["sales/daily"]
     assert link(s, made["id"]) == ("derived_from", f"personal:{theirs}", "2")
+
+
+def test_a_query_of_personal_s_says_which_lake_tables_the_tenant_lacks(s, personal):
+    sql = "SELECT o.id, $pin FROM raw.orders o"
+    query(personal, "eu", sql, engine="lakes", secret=["pin"])
+    done = use(s, "personal:eu")
+    assert lacks(done) == [("lake_table", "raw.orders", False, None)]
+    assert ok(s.dispatch("query.show", name="eu")).report["secret_binds"] == ["pin"]
 
 
 def test_a_pipeline_a_preset_and_a_document_too(s, personal):

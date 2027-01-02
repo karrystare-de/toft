@@ -16,6 +16,7 @@ that carries on applies none twice (`untold_jobs`). `tries` counts the sessions 
 
 from __future__ import annotations
 
+import json
 from collections.abc import Sequence
 from dataclasses import astuple, dataclass, fields
 from datetime import datetime, timedelta
@@ -263,6 +264,14 @@ class SessionsCatalog(Catalog):
             (SessionStatus.OPEN.value,),
             row=SessionRecord,
         )
+
+    def notebooks(self) -> dict[str, list[str]]:
+        """Each notebook that a session ran in, by its whole path, with the tokens of those."""
+        rows = self.query(
+            "SELECT notebook, json_group_array(token) AS tokens FROM sessions"
+            " WHERE notebook IS NOT NULL GROUP BY notebook"
+        )
+        return {row["notebook"]: json.loads(row["tokens"]) for row in rows}
 
     def opened(self, opening: Opening) -> SessionRecord | None:
         """Record the session as opened now; when it is recorded and open, bring its

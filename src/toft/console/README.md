@@ -1891,7 +1891,7 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/query/NAME`, `…/query/NAME/diff` | `query.show`, `query.typed`, `artifacts.related` and `vault.list`; `query.diff` |
 | `GET …/queries/ID/typed` | `query.typed`: the draft of the query with this id, of the new one (`new`) or of the Scratch page (`scratch`), and what its runs were given |
 | `POST …/queries/ID/draft`, `…/queries/ID/left` | `query.draft`: what was typed, or `discard`; what a closing page had. No run |
-| `POST …/queries/ID/remember` | `query.remember`: the profile, the rows at a time and the kind of each value, never a value. No run |
+| `POST …/queries/ID/remember` | `query.remember`: the profile, the rows at a time and the kind of each value. The page gives no value yet, which the operation would keep (the query plugin's README, "What a query was run with last"). No run |
 | `POST …/queries/binds`, `…/query/NAME/compare` | `query.binds`, `query.compare`: of an edited text, which only a body can hold. They read, and are no runs |
 | `POST …/query/NAME/save`, `…/query/NAME/rename` | `query.save`, `query.rename` |
 | `POST …/query/NAME/rows` | `query.fetch_many`, or `db.fetch_many` for an edited text (`dataset.fetch_many` of a query over the lakes, whose `profile` is null), in a session and a thread of its own. It says the latest revision that the page shows (`seen`), or the one that was picked (`rev`) |

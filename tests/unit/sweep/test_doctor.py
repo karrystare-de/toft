@@ -452,6 +452,12 @@ PLANTS: dict[str, tuple[Plant, ...]] = {
               rows("query", "DELETE FROM query_words_data"),
               (QUERY,)),
         Plant("CATALOG_OUTDATED", outdated("query"), ("toft --tenant personal query list",)),
+        Plant("VALUES_LEFT",
+              rows("query", "INSERT INTO queries (id, engine, latest, created_at, updated_at) "
+                   "VALUES (:new, 'sqlite', 1, :old, :old)",
+                   "INSERT INTO binds (query_id, key, place, name, never_kept, value) "
+                   "VALUES (:new, 'day', 0, 'day', 0, '1')"),
+              (QUERY,)),
     ),
     "runtimes": (
         Plant("RUNTIME_BROKEN",

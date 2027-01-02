@@ -96,6 +96,7 @@ from toft.dispatch import (
     HandlerContext,
     ModuleSpec,
     NullRunStore,
+    OpenedBy,
     Outcome,
     Plan,
     Planner,
@@ -1136,6 +1137,7 @@ def inline_session(
     modules: Sequence[ModuleSpec] = (),
     specs: Sequence[ModuleSpec] | None = None,
     environment: str | None = None,
+    opened_by: OpenedBy | None = None,
     **configs: ModuleConfig,
 ) -> Session:
     """A session for `tenant` (created in TOFT_HOME if missing) with every module
@@ -1146,6 +1148,8 @@ def inline_session(
     first-party plugin's MODULE) is registered once; another module with a listed name is
     MODULE_EXISTS. `configs` are per-module configs, as for `toft.init()`.
     `specs` take the place of what `toft.modules` lists: a test's own list.
+    `opened_by="console"` makes it a session of the console's, whose own calls may ask what only a
+    page may (`refuse_unless_console`).
     The vault keeps its secrets where its config says (`vault=VaultConfig(secret_store=...)`,
     a `MemorySecrets` to share one between sessions); with no vault config, in a new
     `MemorySecrets`, never the OS keyring, and copies them to a new `MemoryClipboard`.
@@ -1178,7 +1182,8 @@ def inline_session(
         executor=executor,
         names={"runtime": real.names["runtime"]},  # asked of the artifacts, as with the real one
     )
-    return Session(tenant, environment, configs=configs, specs=(*specs, runtimes))
+    specs = (*specs, runtimes)
+    return Session(tenant, environment, configs=configs, specs=specs, opened_by=opened_by)
 
 
 def make_tenants(*names: str) -> None:

@@ -86,6 +86,7 @@ class SavedQueries:
         most: int,
         after: int | None = None,
         typed_as: TypedAs | None = None,
+        secret: Sequence[str] | None = None,
     ) -> tuple[LevelName, Saved]:
         """Keep `sql` as a revision of the query `name`, the latest from now on: a new one
         unless the query has kept that very text before. The first of a name makes the query
@@ -93,7 +94,8 @@ class SavedQueries:
         revision whose file is damaged gets it back, and the latest one stays. `after`: the
         revision the text was made from (0: none, a new query): QUERY_CHANGED, or QUERY_EXISTS,
         when another one is the latest by now. The draft it was `typed_as` goes with the save;
-        QUERY_REPLACED when it was typed for another query than the one that has the name now."""
+        QUERY_REPLACED when it was typed for another query than the one that has the name now.
+        `secret`: the binds that are so from now on, None for those that were."""
         named = self.name(name)
         refuse_change(named.personal, "query.save")
         text = kept_text(sql, engine, most, description)
@@ -109,11 +111,13 @@ class SavedQueries:
             saving = Saving(
                 self.named, catalog, files,
                 name=named, engine=engine, text=text, description=description, after=after,
-                typed_as=typed_as,
+                typed_as=typed_as, secret=secret,
             )  # fmt: skip
             saved = saving.run()
             lost = unlisted(files, saved.id, catalog.revisions(saved.id, EVERY), most)
-        return named, dataclasses.replace(saved, unlisted=tuple(lost))
+            row = QueryRow(id=saved.id, engine=engine, latest=saved.latest)
+            marks = [b.name for b in catalog.binds(row) or () if b.secret and b.place is not None]
+        return named, dataclasses.replace(saved, unlisted=tuple(lost), secret_binds=tuple(marks))
 
     def look(
         self,

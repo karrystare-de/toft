@@ -57,7 +57,7 @@ def _task(asked: Action, named: Named) -> Report:
 
 
 def _query(asked: Action, named: Named) -> Report:
-    said = asked.read("query.show", from_cli=False, name=named["name"], limit=1)
+    said = asked.read("query.show", from_cli=False, name=named["name"], limit=1, brief=True)
     text, more = _cut(said["sql"] or "")
     return {"text": text, "more": more, "facts": {"engine": said["engine"]}}
 

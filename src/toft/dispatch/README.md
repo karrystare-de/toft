@@ -82,6 +82,7 @@ An operation is a class that subclasses `Handler`. It declares:
 | `recorded` | `False`: run history does not keep it (the session's bookkeeping, reads of run history); a recorded child of it hangs under the nearest recorded run, but one that only reads (`reads_only`) records none of the reads it makes. Default `True`. |
 | `tables` | The report's lists of records, each with its columns' Python types (`str`, `int`, `float`, `bool`): `{"nodes": {"id": str, ...}}`. A facade gives each as `Rows` whose `to_arrow()` has those typed columns even with no row (see `toft.api`). Default: none. |
 | `none_found` | A sentence for a listing that came out empty: where else to look (`artifacts.search` names `docs search`). The command line says it as a hint under `(no artifacts)`, on stderr; `--json` and Python have the empty list alone. Default `""`. |
+| `shows_first` | For a listing with more columns than a terminal has room for: each list of the report with the columns a person needs, the most needed first (`{"queries": ("name", "last_status", ...)}`). In a terminal the list has those first, then its others, as far as there is room, and what a search found (`snippet`) is cut around its hit to the room that is left. A hint on stderr names the ones left out. A pipe, `--json` and Python have every column as the report has it, and so has a terminal when the operation has a param `wide` and it is given. Default: none, and a terminal has them all. |
 | `history_keys` | The report keys run history keeps, each when its value is a number, a yes/no or text of at most 200 characters (`HISTORY_TEXT_MAX`); `toft runs list --where KEY=VALUE` matches them. `KEY.*` names a mapping of names to such values, which is kept whole, however many they are, or not at all (`dataset.write_query`: `versions.*`, the version of each table it read). Default `()`: none (`vault.secret` names none, so its secret is never stored). |
 | `result_names` | The places in the result that hold a name, never a text of a source, a driver or a value the call was given: each the keys down to it, `*` for each item (`("report.steps.*.id", "report.writes.*.table", "metrics")`). What stands there is not redacted for a secret whose letters it holds, as toft reads it again; of a mapping there, that goes for its keys. Default `()`: none. |
 | `persons_words` | The report keys that hold what the person wrote (`dataset.show`: `("note",)`): the command line shows it as they wrote it. In every other `hint`, `fix`, `restore` and `note` it puts the level that was typed into each command of toft's. Default `()`: none. |
@@ -452,10 +453,16 @@ defaults. `dispatch(operation, value=None, **params)` runs a call and returns it
   result of a call refused before it ran, for a caller that refuses one itself (the session
   does), under a new run id or a stopped run's. A
   handler reads which session it runs in from `self.context.dispatcher.session_id`.
-  Two guards refuse the wrong caller: `refuse_unless_session(request, operation, hint)`
-  (`SESSION_ONLY`, for what a session runs for itself: its record, its temp sweep) and
-  `refuse_unless_sessions_module(request, operation)` (`SESSIONS_MODULE_ONLY`, for a step
+  Guards refuse the wrong caller: `refuse_unless_session(request, operation, hint)`
+  (`SESSION_ONLY`, for what a session runs for itself: its record, its temp sweep),
+  `refuse_unless_caller(request, operation, callers, hint)` (`NOT_FOR_CALLER`, for a step of the work of
+  the modules `callers`) and `refuse_unless_sessions_module(request, operation)`
+  (`SESSIONS_MODULE_ONLY`, for a step
   of finishing a gone session, which only the `sessions` module, `SESSIONS_MODULE`, runs).
+  `refuse_unless_console(request, operation, hint)` (`CONSOLE_ONLY`) is for what a page of the console
+  alone may ask, as `query.values`: the call is made in a session that the console opened, and by no
+  handler (`request.from_console`). It prevents mistakes, not hostile code: Python that runs as the
+  owner can open such a session too (`Session(opened_by="console")`).
 - **Closing.** `close()` closes the executor, then shuts every started handler down, and
   returns what failed (`SHUTDOWN_FAILED`). A closed Dispatcher refuses calls with
   `DISPATCHER_CLOSED`.
