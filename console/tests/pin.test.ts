@@ -5,7 +5,7 @@ import { pageAt } from '../src/recent'
 import { newRouter } from '../src/router'
 import { addresses, SAMPLES } from './addresses'
 import { REAL } from './answers'
-import { type Answers, close, later, level as aLevel, open as opened, openLate, refused, settled, START } from './page'
+import { type Answers, type Asked, close, later, level as aLevel, open as opened, openLate, refused, settled, START } from './page'
 import { kept, Level } from './pinned'
 
 afterEach(close)
@@ -69,6 +69,40 @@ describe('the pin beside a title', () => {
     expect(its.sent).toEqual([['pin', { page: 'runs?status=failed', title: 'Runs and jobs: Status failed' }]])
     await page.click(page.the('.notice button', 'Give it a name'))
     expect(document.activeElement).toBe(page.the('dialog input', 'Name of this pin'))
+  })
+  it('of a list whose filter names what is gone is that of the list without it, as the level says', async () => {
+    const its = new Level()
+    const show = async (at: string, kept: string) => {
+      const said = (asked: Asked) => (its.answers[`POST ${its.at}/pin`] as (asked: Asked) => object)({ ...asked, body: { page: kept, title: 'Artifacts' } })
+      const page = await opened(at, { ...SAMPLES.artifacts?.answers, ...its.answers, [`POST ${its.at}/pin`]: said })
+      await later(5)
+      return page
+    }
+    const page = await show('/l/acme/artifacts?tags=old', 'artifacts')
+    await page.press('Alt+.')
+    expect([notice(page), says(page)]).toEqual([expect.stringContaining('Pinned as “Artifacts”: G 1 opens it.'), TAKE_OFF])
+    expect(notice(page)).not.toContain('Give it a name') // only a list with a filter takes one
+    await later(1000)
+    await page.press('Alt+.')
+    expect([its.sent.at(-1), says(page)]).toEqual([['unpin', { page: 'artifacts' }], PIN])
+    close()
+    const other = await show('/l/acme/artifacts?tags=old,new', 'artifacts?tags=new')
+    await other.press('Alt+.')
+    await other.press('Alt+D')
+    await other.fill('Name of this pin', 'New ones')
+    await other.press('Enter')
+    expect(its.sent.at(-1)).toEqual(['rename', { page: 'artifacts?tags=new', name: 'New ones' }])
+    expect(other.the('.pinned-as', '').textContent).toContain('New ones')
+  })
+  it('that was given a name says that name beside the title, and what it is a name for in the menu', async () => {
+    const its = new Level({ pins: [kept('runs?status=failed', 'Runs and jobs: Status failed', { own_name: 'Failed\u202e runs' }), kept('runs', 'Runs and jobs')] })
+    const page = await show('runs?status=failed', its)
+    expect(page.the('.title-line', '').textContent).toContain('pinned as Failed⟨202E⟩ runs')
+    expect(page.all('nav .quick-line a').slice(0, 2).map((one) => one.getAttribute('title'))).toEqual(['Runs and jobs: Status failed. G, then 1', 'page. G, then 2'])
+    await page.press('Alt+.')
+    expect(page.all('.pinned-as')).toEqual([])
+    close()
+    expect((await show('runs', its)).all('.pinned-as')).toEqual([]) // it has the name of its page
   })
   it('keeps the focus where it is, and is there for a mouse and for Tab', async () => {
     const page = await show('runs', new Level())
@@ -201,7 +235,7 @@ describe('Alt+.', () => {
     const its = new Level()
     const page = await show('documents/NONE', its, { [`${ACME}/documents/NONE`]: refused(404, 'DOCUMENT_NOT_FOUND', 'no such document', 'Look for it.') })
     await page.press('Alt+.')
-    expect([its.sent, notice(page)]).toEqual([[], expect.stringContaining('It is not known yet what this page is called.')])
+    expect([its.sent, notice(page)]).toEqual([[], expect.stringContaining('There is nothing here to pin.')])
   })
   it('leaves Alt+P to what has it: the day before, in the daily log', async () => {
     const its = new Level()

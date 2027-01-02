@@ -1,6 +1,6 @@
 // The changes of what is pinned in a level, from wherever they are made: beside a title, in the menu, in "All of
 // them". Each is a run with an Undo (`artifacts.views`), and its notice says the key that opens the pin.
-import { computed, inject, shallowRef } from 'vue'
+import { computed, inject, shallowReactive, shallowRef } from 'vue'
 import { type Router, useRoute } from 'vue-router'
 import type { Failure } from './api'
 import { useChanges } from './changes'
@@ -13,14 +13,18 @@ import { type Page, pageAt } from './recent'
 import { visible } from './text'
 import { title, TITLE } from './title'
 
-/** What a change says that it was of. */
-interface Made { name: string; place?: number | null }
+/** What a change says that it was of: an artifact, or the page at its address as the level keeps it. */
+interface Made { name: string; page?: string; place?: number | null }
 /** A page that is pinned or taken off: by its address and what it calls itself, or as a list has it. */
 export type Of = { page: string; title: string } | Kept
 const isKept = (of: Of): of is Kept => 'type' in of
 
 /** The filtered list whose pin is being named (`shell/PinName.vue`). */
 export const naming = shallowRef<{ level: string; page: string } | null>(null)
+/** What a page is kept as, by its level and its own address, where a filter in that names what is gone: the level
+ * keeps the page without it (`toft/artifacts/addresses.py`), and only its answer says so. */
+const keptAs = shallowReactive(new Map<string, string>())
+const atOf = ({ level, page }: Pick<Page, 'level' | 'page'>): string => keptAs.get(`${level} ${page}`) ?? page
 /** Say something of the pins of `level`: over another one it says which. */
 const say = (level: string, words: Words, more: Omit<Notice, 'text' | 'on'> = {}): void =>
   show({ ...words, ...more, on: (here) => (here === level ? words : { ...words, text: `In ${visible(labelOf(level))}: ${words.text}` }) })
@@ -47,8 +51,8 @@ export function usePinning(level: () => string | null) {
     const its = begin()
     if (cannot(its)) return false
     const body = !isKept(one) ? one : { ...bodyOf(one), ...(one.id === null ? { title: one.name } : {}) }
-    return changeOf<Made>(isKept(one) ? keyOf(one) : one.page, ['pages', 'pin'], body, ({ name, place }) => {
-      const page = one.page ?? ''
+    return changeOf<Made>(isKept(one) ? keyOf(one) : one.page, ['pages', 'pin'], body, ({ name, place, page = '' }) => {
+      if (page && one.page && page !== one.page) keptAs.set(`${its} ${one.page}`, page)
       const where = place && place <= BY_DIGIT ? `: G ${place} opens it` : ''
       return {
         text: `Pinned as “${visible(name)}”${where}.`,
@@ -93,14 +97,14 @@ export function usePagePin({ of = () => undefined, fixed = () => null }: { of?: 
   const level = () => page.value?.level ?? null
   const { pages } = usePages(level)
   const { pin, takeOff, makingOf } = usePinning(level)
-  const its = computed(() => (pages.value && page.value ? pinOf(pages.value, page.value.level, page.value.page) : undefined))
+  const its = computed(() => (pages.value && page.value ? pinOf(pages.value, page.value.level, atOf(page.value)) : undefined))
   /** Why it can't be turned now. */
   const cannot = computed(() => {
     if (!page.value) return route.path.startsWith('/global') ? 'Global has no pins: its own pages are all in its menu' : 'This page can’t be pinned'
     const { level: where, page: at, title: name } = page.value
     if (notActive(where) || fixed()) return notActive(where) ?? fixed() ?? null
     if (!pages.value) return 'It is not known yet whether this page is pinned'
-    return name === null && !its.value ? 'It is not known yet what this page is called' : makingOf(at)
+    return name === null && !its.value ? 'There is nothing here to pin' : makingOf(at)
   })
   function turn(): void {
     if (!page.value || cannot.value) return

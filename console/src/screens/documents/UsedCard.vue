@@ -9,7 +9,7 @@ import StatusPill from '../../components/StatusPill.vue'
 import TimeOf from '../../components/TimeOf.vue'
 import { screenIn } from '../../goto'
 import { usePages } from '../../pages'
-import { calledIn, isPersonals, keyOf, useQuicks, wordOf } from '../../quicks'
+import { calledIn, isPersonals, keyOf, useQuicks, whatIs } from '../../quicks'
 import { RECENT } from '../../screens'
 import { number } from '../../text'
 
@@ -30,7 +30,7 @@ const parts = computed(() => [
           <li v-for="one in all" :key="keyOf(one)">
             <KeptLink :level="level" :one="one">{{ calledIn(one) }}</KeptLink>
             <span class="row tight muted small">
-              <LevelDot v-if="isPersonals(one)" personal said />{{ wordOf(one) }}
+              <LevelDot v-if="isPersonals(one)" personal said />{{ whatIs(one) }}
               <template v-if="!isPinned">· <TimeOf :at="one.at" /></template>
               <span v-if="one.gone" class="pill">gone</span>
               <StatusPill v-else-if="one.status !== 'active'" :status="one.status" />

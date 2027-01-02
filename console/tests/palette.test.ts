@@ -84,7 +84,7 @@ describe('Ctrl+K', () => {
   })
   describe('once one types', () => {
     const level = () => new Level({
-      pins: [kept('queries', 'Queries'), kept('runs?status=failed', 'Runs and jobs: Status failed', { own_name: 'Night' } as object), kept('document:DOC1', 'Kế hoạch quý')],
+      pins: [kept('queries', 'Queries'), kept('runs?status=failed', 'Runs and jobs: Status failed', { own_name: 'Night' }), kept('document:DOC1', 'Kế hoạch quý')],
       recent: [...Array.from({ length: 9 }, (_, n) => kept(`runs/R${n}`, `dataset.write ${n}`)), kept('document:DOC2', 'Night watch'), kept('document:DOC1', 'Kế hoạch quý')],
     })
     const show = async (found: readonly string[][] = [], more: Answers = {}) => {

@@ -7,14 +7,14 @@ import KeyButton from '../components/KeyButton.vue'
 import LevelDot from '../components/LevelDot.vue'
 import ShapeIcon from '../components/ShapeIcon.vue'
 import type { Kept } from '../pages'
-import { BY_DIGIT, calledIn, iconOf, isPersonals, keyOf, wordOf } from '../quicks'
+import { BY_DIGIT, calledIn, iconOf, isPersonals, keyOf, whatIs } from '../quicks'
 
 /** `place`: of a pin, from 1. `here`: it is the page that is open. */
 const props = defineProps<{ level: string; one: Kept; place?: number; here: boolean; moving?: boolean }>()
 const emit = defineEmits<{ turn: [] }>()
 const called = computed(() => calledIn(props.one))
 const digit = computed(() => (props.place && props.place <= BY_DIGIT ? props.place : null))
-const tip = computed(() => `${wordOf(props.one)}${digit.value ? `. G, then ${digit.value}` : ''}`)
+const tip = computed(() => `${whatIs(props.one)}${digit.value ? `. G, then ${digit.value}` : ''}`)
 </script>
 
 <template>

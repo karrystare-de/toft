@@ -52,6 +52,9 @@ const WORDS: Record<string, string> = { screen: 'page', list: 'filtered list', l
 /** What one is, in a word or two: `document`, `filtered list`. */
 export const wordOf = (one: Kept): string => WORDS[one.type] ?? inWords(one.type === 'document' ? one.type : sortOf({ ...one, kind: null }))
 
+/** The same of one that has a name of its own: what that is a name for. */
+export const whatIs = (one: Kept | Pin): string => ('own_name' in one && one.own_name ? visible(one.title) : wordOf(one))
+
 const ICONS: Record<string, Shape> = {
   screen: 'page', list: 'filters', tenant: 'page', document: 'document', template: 'document', lake_table: 'table', query: 'query', profile: 'profile', project: 'folder', scope: 'folder', lake: 'folder',
   library_file: 'file', run: 'run', day: 'day', week: 'day', schedule_entry: 'day', preset: 'preset', operation: 'tool', notebook: 'notebook', task: 'task', pipeline: 'pipeline', initiative: 'initiative', runtime: 'runtime',

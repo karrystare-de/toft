@@ -6,7 +6,7 @@ import { type Answers, type Asked, refused, undoneBy } from './page'
 const AT = '2026-12-22T09:00:00+00:00'
 const KINDS: Record<string, string | null> = { document: 'note', query: 'sql', task: null }
 /** A page by its address, or a thing by `TYPE:ID`. */
-export function kept(what: string, name: string, more: Partial<Kept> = {}): Kept {
+export function kept(what: string, name: string, more: Partial<Kept & Pick<Pin, 'own_name'>> = {}): Kept & { own_name?: string | null } {
   const [, type, id] = /^(\w+):([\w:-]+)$/.exec(what) ?? []
   const its = type && id ? { id, page: null, type, kind: KINDS[type] ?? null } : { id: null, page: what, type: what.includes('?') ? 'list' : what.startsWith('runs/') ? 'run' : 'screen', kind: null }
   return { ...its, name, status: 'active', gone: false, at: AT, ...more }
@@ -19,7 +19,7 @@ export class Level {
   /** What was done, and with what. */
   readonly sent: [what: string, body: unknown][] = []
   /** What the page calls itself that it pins. */
-  constructor({ pins = [], recent = [], name = 'acme' }: { pins?: Kept[]; recent?: Kept[]; name?: string } = {}) {
+  constructor({ pins = [], recent = [], name = 'acme' }: { pins?: Level['pins']; recent?: Kept[]; name?: string } = {}) {
     this.pins = pins
     this.recent = recent
     this.at = `/api/levels/${name}/pages`
@@ -50,11 +50,12 @@ export class Level {
       [this.at]: (asked: Asked) => this.pages(asked),
       [`POST ${this.at}/pin`]: this.#turn('pin', ({ id, page, title }) => {
         const had = this.#of({ id, page })
-        if (had) return { same: true, name: had.name, place: this.pins.indexOf(had) + 1 }
+        const told = (one: Kept) => ({ ...(one.id === null ? { page: one.page } : { id: one.id }), name: one.name, place: this.pins.indexOf(one) + 1 })
+        if (had) return { same: true, ...told(had) }
         if (this.pins.length >= 12) return refused(409, 'PINS_FULL', 'at most 12 can be pinned, and more is no shortcut', 'Take one off first: toft artifacts views unpin --id ID')
         const one = this.recent.find((other) => (id ? other.id === id : other.page === page)) ?? kept(id ? `document:${id}` : page ?? '', title ?? id ?? '')
         this.pins = [...this.pins, one]
-        return { name: one.name, place: this.pins.length }
+        return told(one)
       }),
       [`POST ${this.at}/unpin`]: this.#turn('unpin', (body) => {
         const one = this.#of(body)
