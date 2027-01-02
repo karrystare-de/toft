@@ -1,0 +1,458 @@
+"""`parcel.take`: what a parcel holds into the level, each thing under its own id, all or nothing.
+
+In this order, and until the last of it nobody finds a thing that is half here:
+
+1. What can be told without changing anything: the parcel can be read, all of it is there, nothing
+   of it is another tenant's here, and what would become of each thing (each module's `take`, dry).
+2. What it brings is written down (`ParcelCatalog.begin_take`), with a digest of each as it comes.
+3. Each module takes its own in, in the parcel's order; then they are linked as they were.
+4. The take is done: `parcel.undo` takes it back from here on.
+
+What fails, or is stopped, between 2 and 4 is taken back at once (`taken_back`): what nobody had yet
+goes for good, what came out of the trash goes back into it. A process that died there left the row
+of 2, and the next take, or `parcel.doctor --repair`, does the same by it. One take at a time holds
+the level's gate, so a row that says `begun` while nobody does is of a dead one."""
+
+from __future__ import annotations
+
+import shutil
+import threading
+from collections import Counter
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from typing import Any
+
+from toft.contracts import Issue, Status
+from toft.core.errors import ErrorCategory, HandlerError, add_hint, did_you_mean
+from toft.core.ids import new_id
+from toft.core.level_copy import disk_full
+from toft.core.locks import LockFolder, unlock
+from toft.core.personal import PERSONAL, PREFIX, own_part
+from toft.core.sizes import Progress
+from toft.core.tenant import TenantContext
+from toft.dispatch import HandlerContext, Outcome, Request
+from toft.dispatch.calls import own_temp
+from toft.dispatch.carried import Came, Carried, Comes, Thing
+from toft_parcel.base import ParcelHandler, carried, invalid
+from toft_parcel.catalog import ParcelCatalog, TakenRow
+from toft_parcel.opening import Parcel, newer_parts, opened, shown
+from toft_parcel.params import TakeParams
+from toft_parcel.zipped import Line
+
+LOCKS = ("parcels", "takes")  # the folder of the gate that one take, or undo, holds at a time
+SPARE = 32 * 2**20  # bytes of room beside the parcel's own
+IN_PERSONAL = "personal"  # personal has it here already, and a tenant sees that
+BRINGS = (Comes.NEW, Comes.BACK)
+THE_THINGS = ("what the parcel holds", "TOFT_HOME")
+OWNER = "owner"  # who wrote a link that no module did
+type Said = dict[str, Any]  # what became of a thing, as the report has it
+
+
+class Take(ParcelHandler):
+    """Take what a parcel holds into the level: all of it, or nothing when something is wrong.
+
+    Each thing keeps its id, so the same parcel twice does nothing the second time. What is here
+    already stays as it is here. A name that is taken here refuses it all, until --names gives
+    another one; --dry-run says what would become of each. toft parcel undo RUN_ID puts what it
+    brought into the trash."""
+
+    name = "parcel.take"
+    params_cls = TakeParams
+    safety_tier = "S1"
+    full_help = True
+    history_keys = ("sealed", "from", "count", "new", "back", "here", "other", "dry_run")
+    tables = {
+        "things": {
+            "type": str, "id": str, "name": str, "kind": str, "bytes": int, "size": str,
+            "personal": bool, "comes": str,
+        }
+    }  # fmt: skip
+
+    def on_handle(self, request: Request[TakeParams]) -> Outcome:
+        p, self._stopped = request.params, threading.Event()
+        with self.context.waits_for(self._stopped.set), opened(p.file, p.password) as parcel:
+            newer = newer_parts(parcel.head, self.carried)
+            if newer is not None:
+                raise newer
+            parcel.reader.contents  # noqa: B018 - read: all that its head names is there
+            names = names_of(parcel.head.things, p.names)
+            if p.dry_run:
+                return self._outcome(parcel, *self._look(parcel, names), p, links=0)
+            with one_at_a_time(self.context.tenant):
+                settle(self.context)
+                said, digests, warnings = self._look(parcel, names)
+                if any(one["comes"] == Comes.TAKEN for one in said):
+                    return self._outcome(parcel, said, digests, warnings, p, links=0)
+                links = self._taken(request, parcel, names, said, digests)
+                undo = request.run_id if any(one["comes"] in BRINGS for one in said) else None
+                return self._outcome(parcel, said, digests, warnings, p, links=links, undo=undo)
+
+    # -- 1: what would become of each ----------------------------------------------------------
+
+    def _look(
+        self, parcel: Parcel, names: Mapping[str, str]
+    ) -> tuple[list[Said], dict[str, str], tuple[Issue, ...]]:
+        """What would become of each thing, in the parcel's order, and each one's digest."""
+        lines = parcel.head.things
+        in_personal, warnings = self._refuse_others(lines)
+        coming = [line for line in lines if line.id not in in_personal]
+        comes: dict[str, Said] = {}
+        for operation, some in calls(self.carried, coming):
+            given = self._given(parcel, some, {})
+            comes |= self._ask(operation, given, parcel, some, names, dry_run=True)
+        said, had = [], set[tuple[str, str]]()
+        for line in lines:
+            its = comes.get(line.id)
+            one = shown(line)
+            if its is None:
+                said.append(one | {"name": f"{PREFIX}{line.name}", "comes": IN_PERSONAL})
+                continue
+            one |= {"name": its["name"], "comes": its["comes"]}
+            called = (line.type, its["name"].casefold())
+            if its["comes"] in BRINGS and called in had:  # two that came from two levels
+                one["comes"] = Comes.TAKEN.value
+            had.add(called)
+            said.append(one)
+        return said, {id_: one["digest"] for id_, one in comes.items()}, warnings
+
+    def _refuse_others(self, lines: Sequence[Line]) -> tuple[set[str], tuple[Issue, ...]]:
+        """The ids of what personal has here, for a tenant. PARCEL_OF_ANOTHER_TENANT for what
+        another level has: no thing goes from one tenant into another."""
+        ids = [line.id for line in lines]
+        said = self.context.read("tenant.elsewhere", ids=ids).report
+        elsewhere, mine = set(said["ids"]), set[str]()
+        from_tenant = self.context.tenant.name != PERSONAL
+        if elsewhere and from_tenant:
+            refs = [f"{PREFIX}{id_}" for id_ in sorted(elsewhere)]
+            found = self.context.read("artifacts.carried", ids=refs).report["artifacts"]
+            mine = {ref.removeprefix(PREFIX) for ref in found}
+        if others := elsewhere - mine:
+            raise another_tenants(len(others), len(lines), from_tenant=from_tenant)
+        return mine, (not_asked(said["unread"]),) if said["unread"] else ()
+
+    def _ask(
+        self,
+        operation: str,
+        given: Iterator[Thing[Came]],
+        parcel: Parcel,
+        some: Sequence[Line],
+        names: Mapping[str, str],
+        *,
+        dry_run: bool,
+    ) -> dict[str, Said]:
+        """What a module says of its things, by their ids."""
+        done = self.context.dispatch(
+            operation,
+            value=given,
+            names={line.id: names[line.id] for line in some if line.id in names},
+            for_someone=parcel.head.for_someone,
+            dry_run=dry_run,
+        )
+        return {one["id"]: one for one in done.report["things"]}
+
+    def _given(
+        self, parcel: Parcel, lines: Sequence[Line], files: Mapping[str, Mapping[str, Came]]
+    ) -> Iterator[Thing[Came]]:
+        """Each thing as its module is given it. Here a Cancel is heard."""
+        for line in lines:
+            self._go_on()
+            document = parcel.reader.document(line)
+            yield Thing(line.type, line.id, line.name, document, files.get(line.id, {}))
+
+    def _go_on(self) -> None:
+        if self._stopped.is_set():
+            raise KeyboardInterrupt
+
+    # -- 2 to 4: taking them -------------------------------------------------------------------
+
+    def _taken(
+        self,
+        request: Request,
+        parcel: Parcel,
+        names: Mapping[str, str],
+        said: Sequence[Said],
+        digests: Mapping[str, str],
+    ) -> int:
+        """Take in what is new, and bring back what is in the trash; how many links were made."""
+        comes = {one["id"]: one["comes"] for one in said if one["comes"] in BRINGS}
+        lines = [line for line in parcel.head.things if line.id in comes]
+        if not lines:
+            return 0
+        bytes_ = sum(
+            sum(parcel.reader.files(line).values()) for line in lines if comes[line.id] == Comes.NEW
+        )
+        if free_here(self.context.tenant) < bytes_ + SPARE:
+            raise disk_full(*THE_THINGS)
+        self._progress = Progress(bytes_, verbs=("taking in", "took in"))
+        rows = [TakenRow(type=x.type, id=x.id, comes=comes[x.id], digest=digests[x.id])
+                for x in lines]  # fmt: skip
+        with ParcelCatalog.for_tenant(self.context.tenant) as catalog:
+            catalog.begin_take(request.run_id, parcel.head.parcel, rows)
+        try:
+            for operation, some in calls(self.carried, lines):
+                given = self._copied(request, parcel, some)
+                self._ask(operation, given, parcel, some, names, dry_run=False)
+            self._go_on()
+            links = self.context.dispatch(
+                "artifacts.take_links", links=parcel.reader.links(), came=list(comes)
+            ).report["made"]
+            with ParcelCatalog.for_tenant(self.context.tenant) as catalog:
+                catalog.end_take(request.run_id)
+        except BaseException as exc:
+            self._undone(request.run_id, exc)
+            raise
+        self._progress.finish()
+        return int(links)
+
+    def _undone(self, run_id: str, why: BaseException) -> None:
+        """Take back what came, as the take failed (`why`) or was stopped."""
+        try:
+            taken_back(self.context, run_id)
+        except HandlerError as error:
+            add_hint(
+                why,
+                f"A part of it is still here ({error.code}): toft parcel doctor --repair takes it "
+                "away.",
+            )
+        else:
+            add_hint(why, "Nothing of the parcel stayed here.")
+
+    def _copied(
+        self, request: Request, parcel: Parcel, lines: Sequence[Line]
+    ) -> Iterator[Thing[Came]]:
+        """Each thing with its files, which lie in a temp scope until its module has them: those of
+        one thing at a time, so that a parcel of any size takes no more room than what it brings."""
+        for line in lines:
+            with own_temp(self.context, request, purpose="parcel") as temp:
+                files = {}
+                for name in parcel.reader.files(line):
+                    path = temp.folder / new_id()
+                    with path.open("wb") as out:
+                        found = parcel.reader.copy(line, name, out, self._wrote)
+                    files[name] = Came(path, found.bytes, found.sha256)
+                yield from self._given(parcel, [line], {line.id: files})
+
+    def _wrote(self, count: int) -> None:
+        self._go_on()
+        self._progress.add(count)
+
+    # -- what it says --------------------------------------------------------------------------
+
+    def _outcome(
+        self,
+        parcel: Parcel,
+        said: list[Said],
+        digests: Mapping[str, str],
+        warnings: tuple[Issue, ...],
+        p: TakeParams,
+        *,
+        links: int,
+        undo: str | None = None,
+    ) -> Outcome:
+        many = Counter(str(one["comes"]) for one in said)
+        report = {
+            **parcel.said(),
+            "things": said,
+            "count": len(said),
+            **{str(one): many[str(one)] for one in (*Comes, IN_PERSONAL)},
+            "links": links,
+            "dry_run": p.dry_run,
+            "undo": undo,
+        }
+        warnings = (*parcel.warnings, *warnings)
+        if many[Comes.OTHER]:
+            warnings += (differs(many[Comes.OTHER]),)
+        taken = next((one for one in said if one["comes"] == Comes.TAKEN), None)
+        if taken is not None:
+            error = names_taken(many[Comes.TAKEN], taken)
+            if not p.dry_run:
+                return Outcome(Status.FAILED, report, errors=(error,), warnings=warnings)
+            warnings += (error,)
+        if called_otherwise(parcel, said):
+            warnings += (NAMES_IN_TEXTS,)
+        brought = tuple(one["id"] for one in said if one["comes"] in BRINGS and not p.dry_run)
+        return Outcome(report=report, warnings=warnings, artifacts=brought)
+
+
+# -- what take, undo and doctor share ----------------------------------------------------------
+
+
+def calls(
+    carried: Mapping[str, Carried], lines: Sequence[Line]
+) -> Iterator[tuple[str, list[Line]]]:
+    """The things in their order, in runs that one module takes in one call."""
+    run: list[Line] = []
+    for line in lines:
+        if run and carried[run[0].type].take != carried[line.type].take:
+            yield carried[run[0].type].take, run
+            run = []
+        run.append(line)
+    if run:
+        yield carried[run[0].type].take, run
+
+
+@contextmanager
+def one_at_a_time(tenant: TenantContext) -> Iterator[None]:
+    """Hold the level's gate. PARCEL_BUSY while another take, or undo, does."""
+    gate = LockFolder.of(tenant, *LOCKS).take_gate()
+    if gate is None:
+        raise HandlerError(
+            ErrorCategory.CONFLICT,
+            "PARCEL_BUSY",
+            "another parcel is being taken in here, or taken back",
+            "Wait until that is done, then run this again. Which run it is: toft runs list "
+            "--status running",
+        )
+    try:
+        yield
+    finally:
+        unlock(gate)
+
+
+def settle(context: HandlerContext) -> None:
+    """Take back what a take brought whose process died. Its caller holds the gate."""
+    for run_id in begun(context.tenant):
+        taken_back(context, run_id)
+
+
+def begun(tenant: TenantContext) -> list[str]:
+    """The takes that never ended, by their runs."""
+    catalog = ParcelCatalog.existing(tenant)
+    if catalog is None:
+        return []
+    with catalog:
+        return [one.run_id for one in catalog.takes("begun")]
+
+
+def taken_back(context: HandlerContext, run_id: str) -> None:
+    """Take back a take that never ended, the last thing first: for good what is as it came, into
+    the trash what came out of it, or was changed since."""
+    with ParcelCatalog.for_tenant(context.tenant) as catalog:
+        rows = catalog.taken(run_id)
+    back(context, rows, as_came=True)
+    with ParcelCatalog.for_tenant(context.tenant) as catalog:
+        catalog.forget_take(run_id)
+
+
+def back(context: HandlerContext, rows: Sequence[TakenRow], *, as_came: bool) -> None:
+    """Ask each module to take its things back. `as_came`: of a take that never ended."""
+    how = carried(context)
+    by_operation: dict[str, list[TakenRow]] = {}
+    for row in reversed(rows):
+        by_operation.setdefault(how[row.type].back, []).append(row)
+    for operation, some in by_operation.items():
+        digests = {row.id: row.digest for row in some if as_came and row.comes == Comes.NEW}
+        context.dispatch(operation, ids=[row.id for row in some], as_came=digests)
+
+
+def free_here(tenant: TenantContext) -> int:
+    return shutil.disk_usage(tenant.root).free
+
+
+# -- names -------------------------------------------------------------------------------------
+
+
+def names_of(lines: Sequence[Line], given: Mapping[str, str]) -> dict[str, str]:
+    """The names that were given, by the id of the thing each is for: it is named by its id or by
+    the name it has in the parcel."""
+    ids, by_name = {line.id for line in lines}, dict[str, list[str]]()
+    for line in lines:
+        by_name.setdefault(line.name, []).append(line.id)
+    found = {}
+    for key, name in given.items():
+        if key.upper() in ids:
+            found[key.upper()] = name
+            continue
+        its = by_name.get(key, [])
+        if len(its) != 1:
+            what = "several things in the parcel have" if its else "nothing in the parcel has"
+            near = "" if its else f"{did_you_mean(key, by_name)} "
+            raise invalid(
+                f"`names` gives another name to something that {what} the name of",
+                f"{near}Each is ID=NEW NAME, or the name it has in the parcel and the new one; "
+                "toft parcel look FILE shows both.".lstrip(),
+            )
+        found[its[0]] = name
+    return found
+
+
+def called_otherwise(parcel: Parcel, said: Sequence[Said]) -> bool:
+    """Whether something came under another name than the one that a text that came has for it: a
+    link of a module's own says that a text of its names it."""
+    were = {line.id: line for line in parcel.head.things}
+    others = {
+        one["id"]
+        for one in said
+        if one["comes"] in BRINGS
+        and (were[one["id"]].personal or one["name"] != were[one["id"]].name)
+    }
+    return bool(others) and any(
+        own_part(str(link.get("target"))) in others and link.get("written_by") != OWNER
+        for link in parcel.reader.links()
+    )
+
+
+# -- what it warns of, and refuses -------------------------------------------------------------
+
+NAMES_IN_TEXTS = Issue(
+    "NAMES_IN_TEXTS",
+    "something came under another name than it had, and what names it in a text still says the old "
+    "one",
+    "Open what came in the console, where a link that leads nowhere is marked, and write the new "
+    "name into it.",
+)
+
+
+def another_tenants(many: int, of: int, *, from_tenant: bool) -> HandlerError:
+    """PARCEL_OF_ANOTHER_TENANT: it says neither which tenant, nor what the thing is there."""
+    what = "what the parcel holds is" if many == of else f"{many} of its {of} things are"
+    into = (
+        "Take it in where it is from: what is there already stays as it is, and the rest comes. Or "
+        "on another computer."
+        if from_tenant
+        else "Into personal it goes by promote, from the tenant that has it: toft tenant promote"
+    )
+    return HandlerError(
+        ErrorCategory.CONFLICT,
+        "PARCEL_OF_ANOTHER_TENANT",
+        f"{what} another tenant's in this toft, and no thing goes from one tenant into another. "
+        "Nothing was taken in",
+        into,
+    )
+
+
+def not_asked(many: int) -> Issue:
+    what = "one other level" if many == 1 else f"{many} other levels"
+    return Issue(
+        "LEVELS_NOT_ASKED",
+        f"{what} of this toft can't be read, so nobody knows whether something of the parcel is "
+        "there too",
+        "See what is wrong with them: toft doctor",
+    )
+
+
+def differs(many: int) -> Issue:
+    what = "one thing is" if many == 1 else f"{many} things are"
+    return Issue(
+        "PARCEL_THING_DIFFERS",
+        f"{what} here already, and not as the parcel has it: what is here stayed as it is",
+        "The report has `other` for each. To look at the parcel's one, take it in on another "
+        "computer, or in a new TOFT_HOME.",
+        ErrorCategory.CONFLICT,
+    )
+
+
+def names_taken(many: int, first: Said) -> Issue:
+    what = "a thing of the parcel has a name that" if many == 1 else (
+        f"{many} things of the parcel have a name that"
+    )  # fmt: skip
+    return Issue(
+        "PARCEL_NAME_TAKEN",
+        f"{what} another one has here, so nothing was taken in",
+        f'Give each that is `taken` in the report another one: --names {first["id"]}="NEW NAME", '
+        "once for each.",
+        ErrorCategory.CONFLICT,
+    )
+
+
+HANDLERS = (Take,)

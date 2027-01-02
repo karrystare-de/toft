@@ -107,13 +107,13 @@ class ParcelWriter:
     """Writes one parcel, its head first, into `out`, which can't be sought in when it is sealed.
     `wrote` is told of the bytes that were read for it, piece by piece: it may end it there."""
 
-    def __init__(self, out: Any, head: Head, wrote: Callable[[int], None]) -> None:
+    def __init__(self, out: IO[bytes], head: Head, wrote: Callable[[int], None]) -> None:
         self._zip = zipfile.ZipFile(out, "w", allowZip64=True)
         self._wrote, self._listing = wrote, 0
         self._contents: list[dict[str, Any]] = []
         when = datetime.fromisoformat(head.made_at)
         self._at = (when.year, when.month, when.day, when.hour, when.minute, when.second)
-        self._json(HEAD, head.said())
+        self._head = head
 
     def thing(self, line: Line, thing: Thing[Carry]) -> None:
         self._json(f"{line.path}.json", thing.document)
@@ -125,6 +125,19 @@ class ParcelWriter:
         self._json(LINKS, links)
         self._json(CONTENTS, self._contents, most=LISTING_MOST)
         self._zip.close()
+
+    def __enter__(self) -> Self:
+        try:
+            self._json(HEAD, self._head.said())
+        except BaseException:
+            self.__exit__()
+            raise
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        """One that never came to its `end` is left as it is: else Python closes it whenever it
+        likes, and writes to a file that is gone."""
+        self._zip.fp = None
 
     def _json(self, path: str, value: Any, most: int = JSON_MOST) -> None:
         text = json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=dict).encode()
@@ -187,8 +200,8 @@ class ParcelReader:
             raise not_a_parcel()
         size = raw.seek(0, 2)
         with reading():
-            guarded: Any = ZipBytes(raw, MEMBERS, LISTING_MOST)
-            self._zip = zipfile.ZipFile(guarded)
+            guarded = ZipBytes(raw, MEMBERS, LISTING_MOST)
+            self._zip = _opened(guarded)
             guarded.members = None
             self._files = self._listed(size)
         if next(iter(self._files), None) != HEAD:
@@ -313,6 +326,10 @@ class ParcelReader:
 
     def __exit__(self, *_: object) -> None:
         self.close()
+
+
+def _opened(guarded: IO[bytes]) -> zipfile.ZipFile:
+    return zipfile.ZipFile(guarded)
 
 
 def _content(said: Fields) -> Content:

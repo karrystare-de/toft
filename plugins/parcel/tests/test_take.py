@@ -1,0 +1,374 @@
+"""`parcel.take`: a parcel's things into a level of another toft, and what stays out of it."""
+
+from __future__ import annotations
+
+import hashlib
+import sqlite3
+import unicodedata
+from contextlib import closing
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from toft.core.locks import LockFolder, unlock
+from toft.session import Session
+from toft.testing import failed, ok, tenant_command
+from toft_parcel import taking
+from toft_parcel.catalog import BEGUN, DONE, ParcelCatalog
+
+from .conftest import PASSWORD, PNG, export, file, note, parcel_of, take, warned
+from .hostile import GOOD_DOCUMENT, GOOD_HEAD, ID, LINE, but, good, packed, zipped
+
+# Vietnamese in both forms, emoji of several parts, a line end of each kind, and none at the end
+ODD = "Chào " + unicodedata.normalize("NFD", "Đặng Tuấn") + " 👩‍💻\r\nhai\rba\u2028bốn\n\n\tnăm  "
+
+
+def rows(s: Session, module: str, sql: str) -> list[tuple[Any, ...]]:
+    """What a catalog holds; nothing when there is none: to open it here would make one."""
+    path = s.context.catalog_path(module)
+    if not path.exists():
+        return []
+    with closing(sqlite3.connect(path)) as db:
+        return db.execute(sql).fetchall()
+
+
+def everything(s: Session) -> dict[str, Any]:
+    """All that docs and artifacts keep of their things, but what is a computer's own (the run that
+    made one, a mark for the undo), and the bytes of every library file."""
+    files = s.context.root / "files"
+    return {
+        "versions": rows(s, "docs", "SELECT * FROM versions ORDER BY 1, 2"),
+        "library": rows(
+            s, "docs", "SELECT id, name, media, bytes, sha256, source, added_at FROM library_files"
+        ),
+        "artifacts": rows(
+            s, "artifacts",
+            "SELECT id, type, kind, name, status, tags, description, created_at, updated_at, stage "
+            "FROM artifacts WHERE type != 'scope' ORDER BY id",
+        ),
+        "links": rows(
+            s, "artifacts",
+            "SELECT source_id, type, target, created_at, written_by, revision FROM links "
+            "WHERE target NOT LIKE 'run:%' ORDER BY 1, 2, 3",
+        ),
+        "bytes": {
+            p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in files.rglob("*.png") if p.is_file()
+        },
+    }  # fmt: skip
+
+
+def comes(report: dict[str, Any]) -> dict[str, str]:
+    return {one["name"]: one["comes"] for one in report["things"]}
+
+
+# -- there and back ------------------------------------------------------------------------------
+
+
+def test_all_comes_out_as_it_went_in_byte_for_byte(work, home, out, clock):
+    with work.level() as s:
+        file(s, "logo.png")
+        first = note(s, "Kafka naming", ODD, tags=["kafka"], description="How topics are called")
+        for text in ("![[logo.png]]\r\n" + ODD, "[[Plan]] and ![[logo.png]]" + ODD):
+            clock.move(hours=1)
+            ok(s.dispatch("docs.save", doc=first, text=text))
+        note(s, "Plan", "")
+        ok(s.dispatch("docs.save", doc=first, text="[[Plan]], ![[logo.png]]\n" + ODD))
+        ok(s.dispatch("artifacts.link", source="Plan", target="Kafka naming", type="related_to"))
+        path = export(s, out, "Kafka naming", "Plan")
+        before = everything(s)
+    clock.move(days=3)
+    with home.level() as s:
+        done = ok(take(s, path))
+        for what, was in before.items():
+            assert everything(s)[what] == was, what
+        assert done.report["new"] == 3 and len(before["versions"]) == 5
+        assert len(before["links"]) >= 3 and before["bytes"]
+
+
+def test_the_same_parcel_twice_does_nothing_the_second_time(work, home, out):
+    with work.level() as s:
+        file(s, "logo.png")
+        path = export(s, out, note(s, "Kafka naming", "![[logo.png]]"))
+    with home.level() as s:
+        first = ok(take(s, path)).report
+        before = everything(s)
+        second = take(s, path)
+        assert warned(second) == [] and everything(s) == before
+        assert comes(second.report) == {"logo.png": "here", "Kafka naming": "here"}
+        assert first["undo"] and second.report["undo"] is None
+        with ParcelCatalog.for_tenant(s.context) as catalog:
+            assert [one.run_id for one in catalog.takes(DONE)] == [first["undo"]]
+
+
+def test_a_link_that_the_owner_took_away_stays_away(work, home, out):
+    with work.level() as s:
+        a, b = note(s, "A"), note(s, "B")
+        ok(s.dispatch("artifacts.link", source=a, target=b, type="related_to"))
+        path = export(s, out, a, b)
+    with home.level() as s:
+        ok(take(s, path))
+        (link,) = ok(s.dispatch("artifacts.related", id=a)).report["links"]
+        ok(s.dispatch("artifacts.unlink", link_id=link["link_id"]))
+        before = everything(s)
+        ok(take(s, path))
+        assert everything(s) == before and before["links"] == []
+
+
+def test_a_dry_run_says_what_would_become_of_each_and_changes_nothing(work, home, out):
+    with work.level() as s:
+        path = export(s, out, note(s, "A"), note(s, "B"))
+    with home.level() as s:
+        note(s, "B", "mine")
+        before = everything(s)
+        done = take(s, path, dry_run=True)
+        assert warned(done) == ["PARCEL_NAME_TAKEN"]
+        assert comes(done.report) == {"A": "new", "B": "taken"}
+        assert everything(s) == before and done.report["undo"] is None
+        assert not s.context.catalog_path("parcel").exists()
+
+
+# -- what is here already ------------------------------------------------------------------------
+
+
+def test_one_that_is_here_and_not_the_same_stays_as_it_is_here(work, home, out):
+    with work.level() as s:
+        doc = note(s, "A", "one")
+        first = export(s, out, doc)
+        ok(s.dispatch("docs.save", doc=doc, text="two"))
+        later = export(s, out, doc, note(s, "B"))
+    with home.level() as s:
+        ok(take(s, first))
+        done = take(s, later)
+        assert warned(done) == ["PARCEL_THING_DIFFERS"]
+        assert comes(done.report) == {"A": "other", "B": "new"}
+        assert ok(s.dispatch("docs.show", doc=doc)).report["text"] == "one"
+
+
+def test_one_that_is_in_the_trash_comes_back_out_of_it(work, home, out):
+    with work.level() as s:
+        doc = note(s, "A", "one")
+        path = export(s, out, doc)
+    with home.level() as s:
+        ok(take(s, path))
+        ok(s.dispatch("docs.delete", doc=doc))
+        done = ok(take(s, path))
+        assert comes(done.report) == {"A": "back"} and done.report["undo"]
+        assert ok(s.dispatch("docs.show", doc=doc)).report["text"] == "one"
+
+
+def test_a_name_that_is_taken_refuses_it_all_until_it_gets_another(work, home, out):
+    with work.level() as s:
+        path = export(s, out, note(s, "A", "[[B]]"), note(s, "B", "theirs"), note(s, "C"))
+    with home.level() as s:
+        mine = note(s, "B", "mine")
+        before = everything(s)
+        refused = take(s, path)
+        error = failed(refused, "PARCEL_NAME_TAKEN")
+        assert "--names" in error.hint and "B" not in error.message.split()
+        assert comes(refused.report)["B"] == "taken" and everything(s) == before
+
+        done = take(s, path, names={"B": "B of work"})
+        assert warned(done) == ["NAMES_IN_TEXTS"]
+        assert comes(done.report)["B of work"] == "new"
+        assert ok(s.dispatch("docs.show", doc="B of work")).report["text"] == "theirs"
+        assert ok(s.dispatch("docs.show", doc=mine)).report["text"] == "mine"
+
+
+def test_two_of_one_name_in_the_parcel_are_told_before_anything_is_taken(work, home, out):
+    """One of personal's and one of the tenant's may have the same name there, and not here."""
+    with work.level("personal") as mine:
+        note(mine, "Plan", "personal's")
+    with work.level() as s:
+        path = export(s, out, note(s, "Plan", "the tenant's"), "personal:Plan")
+    with home.level() as s:
+        refused = take(s, path)
+        failed(refused, "PARCEL_NAME_TAKEN")
+        second = refused.report["things"][1]
+        assert second["comes"] == "taken"
+        assert warned(take(s, path, names={second["id"]: "Plan of mine"})) == []
+
+
+@pytest.mark.parametrize(
+    ("names", "said"),
+    [
+        ({"Kafka namin": "X"}, "Did you mean `Kafka naming`?"),
+        ({"01KBXH5T3M8C1R9YQ2VZ7WEAFX": "X"}, "toft parcel look"),
+    ],
+)
+def test_a_name_for_something_that_is_not_in_it(s, out, names, said):
+    path = parcel_of(out, zipped(good()))
+    assert said in failed(take(s, path, names=names), "INVALID_PARAMS").hint
+
+
+# -- whose it is ---------------------------------------------------------------------------------
+
+
+def test_nothing_goes_from_one_tenant_into_another(work, out):
+    with work.level() as s:
+        kept, new = note(s, "Secret plan"), note(s, "Other")
+        path = export(s, out, kept, new)
+    with work.level("acme") as s:
+        refused = take(s, path)
+        error = failed(refused, "PARCEL_OF_ANOTHER_TENANT")
+        assert "crm" not in str(error) and rows(s, "artifacts", "SELECT * FROM artifacts") == []
+        failed(take(s, path, dry_run=True), "PARCEL_OF_ANOTHER_TENANT")
+    with work.level("personal") as s:
+        assert "promote" in failed(take(s, path), "PARCEL_OF_ANOTHER_TENANT").hint
+
+
+def test_an_archived_tenant_has_its_things_all_the_same(work, out):
+    with work.level() as s:
+        path = export(s, out, note(s, "Plan"))
+    tenant_command("tenant.create", name="acme")
+    tenant_command("tenant.archive", name="crm")
+    with work.level("acme") as s:
+        failed(take(s, path), "PARCEL_OF_ANOTHER_TENANT")
+
+
+def test_a_level_that_can_t_be_asked_is_said(work, home, out):
+    with work.level() as s:
+        path = export(s, out, note(s, "Plan"))
+    with home.level("acme") as s:
+        note(s, "Mine")
+        s.context.catalog_path("artifacts").write_bytes(b"no catalog at all")
+    with home.level() as s:
+        assert warned(take(s, path)) == ["LEVELS_NOT_ASKED"]
+
+
+def test_what_personal_has_here_is_personals_and_is_not_taken_twice(work, home, out):
+    with work.level("personal") as mine:
+        file(mine, "logo.png")
+        logo = export(mine, out, "logo.png")
+    with work.level() as s:
+        path = export(s, out, note(s, "Plan", "![[personal:logo.png]]"))
+    with home.level("personal") as mine:
+        ok(take(mine, logo))
+    with home.level() as s:
+        done = ok(take(s, path))
+        assert comes(done.report) == {"personal:logo.png": "personal", "Plan": "new"}
+        shown = ok(s.dispatch("artifacts.related", id="Plan", direction="out")).report["links"]
+        assert [one["name"] for one in shown if one["end_type"] != "run"] == ["personal:logo.png"]
+
+
+def test_what_was_personals_there_and_is_not_here_becomes_the_levels_own(work, home, out):
+    with work.level("personal") as mine:
+        file(mine, "logo.png")
+    with work.level() as s:
+        path = export(s, out, note(s, "Plan", "![[personal:logo.png]]"))
+    with home.level() as s:
+        done = take(s, path)
+        assert warned(done) == ["NAMES_IN_TEXTS"]
+        assert comes(done.report) == {"logo.png": "new", "Plan": "new"}
+
+
+# -- what it refuses -----------------------------------------------------------------------------
+
+
+def nothing_came(s: Session) -> None:
+    """No thing, no row of a take, no file, and nobody holds the gate."""
+    assert rows(s, "artifacts", "SELECT id FROM artifacts") == []
+    assert not [p for p in (s.context.root / "files").rglob("*") if p.is_file()]
+    with ParcelCatalog.for_tenant(s.context) as catalog:
+        assert catalog.takes(BEGUN) == catalog.takes(DONE) == []
+    gate = LockFolder.of(s.context, *taking.LOCKS).take_gate()
+    assert gate is not None
+    unlock(gate)
+
+
+@pytest.mark.parametrize(
+    "more",
+    [
+        {"format": 2},
+        {"schemas": {"document": 2}},
+        {"things": [LINE | {"type": "hologram"}], "schemas": {"hologram": 1}},
+    ],
+)
+def test_one_that_is_too_new_is_refused_before_anything_is_copied(s, out, more, monkeypatch):
+    monkeypatch.setattr(taking.Take, "_copied", lambda *_: pytest.fail("it was copied"))
+    error = failed(take(s, parcel_of(out, but(**more))), "PARCEL_TOO_NEW")
+    assert "Update toft" in error.hint
+    nothing_came(s)
+
+
+def test_a_document_with_fields_that_this_toft_does_not_know_is_taken(s, out):
+    more = {f"things/document/{ID}.json": packed(GOOD_DOCUMENT | {"mood": "good"})}
+    path = parcel_of(out, zipped(good() | more))
+    assert ok(take(s, path)).report["new"] == 1
+    assert comes(ok(take(s, path)).report) == {"Kafka naming": "here"}
+
+
+def test_a_document_that_is_wrong_leaves_nothing_of_the_others(s, out):
+    other = "01KBXH5T3M8C1R9YQ2VZ7WEAFE"
+    lines = [LINE, LINE | {"id": other, "name": "Other"}]
+    wrong = GOOD_DOCUMENT | {"name": "Other", "kind": "no kind"}
+    files = good() | {
+        "parcel.json": packed(GOOD_HEAD | {"things": lines}),
+        f"things/document/{other}.json": packed(wrong),
+        f"things/document/{other}/texts.jsonl": b'"Hi"\n',
+    }
+    failed(take(s, parcel_of(out, zipped(files))), "PARCEL_THING_INVALID")
+    nothing_came(s)
+
+
+def test_a_file_that_is_not_the_one_it_says_is_taken_back_with_all_the_rest(work, home, out):
+    with work.level() as s:
+        file(s, "logo.png")
+        path = export(s, out, note(s, "First"), "logo.png", password=None)
+    data = path.read_bytes()
+    at = data.index(PNG[:40])
+    path.write_bytes(data[: at + 100] + bytes([data[at + 100] ^ 1]) + data[at + 101 :])
+    with home.level() as s:
+        failed(take(s, path, password=None), "PARCEL_DAMAGED")
+        nothing_came(s)
+
+
+def test_no_room_is_said_before_it_is_begun(s, out, monkeypatch):
+    monkeypatch.setattr(taking, "free_here", lambda _: 10)
+    failed(take(s, parcel_of(out, zipped(good()))), "DISK_FULL")
+    nothing_came(s)
+
+
+def test_one_at_a_time(s, out):
+    path = parcel_of(out, zipped(good()))
+    gate = LockFolder.of(s.context, *taking.LOCKS).take_gate()
+    assert gate is not None
+    try:
+        failed(take(s, path), "PARCEL_BUSY")
+        assert ok(take(s, path, dry_run=True)).report["new"] == 1  # it changes nothing
+    finally:
+        unlock(gate)
+    assert ok(take(s, path)).report["new"] == 1
+
+
+def test_a_cancel_between_two_things_takes_back_what_came(s, out, work, monkeypatch):
+    with work.level("acme") as other:
+        path = export(other, out, *(note(other, f"Note {n}") for n in range(3)))
+        for doc in ok(other.dispatch("docs.list")).report["documents"]:
+            ok(other.dispatch("docs.delete", doc=doc["id"]))
+    with work.level("other") as s:
+        monkeypatch.setattr(taking.Take, "_refuse_others", lambda *_: (set(), ()))
+        given, count = taking.Take._given, 0
+
+        def stopped(self, *args):
+            nonlocal count
+            for thing in given(self, *args):
+                count += 1
+                if count == 5:  # the second of those that are taken, after three that are looked at
+                    self._stopped.set()
+                yield thing
+
+        monkeypatch.setattr(taking.Take, "_given", stopped)
+        with pytest.raises(KeyboardInterrupt):
+            take(s, path)
+        assert count == 5
+        nothing_came(s)
+
+
+def test_a_file_path_stays_out_of_the_run(s, out):
+    path = parcel_of(out, zipped(good()), "a-very-odd-name.toft.zip")
+    done = ok(take(s, path))
+    kept = ok(s.dispatch("runs.show", run_id=done.run_id)).report
+    assert "a-very-odd-name" not in str(kept) and "Kafka" not in str(kept)
+    assert Path(path).exists() and PASSWORD not in str(kept)

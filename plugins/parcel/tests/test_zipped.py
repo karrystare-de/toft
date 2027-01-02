@@ -45,10 +45,10 @@ def head(*things: Thing[Carry], **fields: Any) -> Head:
 def made(*things: Thing[Carry], links=(), wrote=lambda _: None) -> bytes:
     out = io.BytesIO()
     its = head(*things)
-    writer = ParcelWriter(out, its, wrote)
-    for line, one in zip(its.things, things, strict=True):
-        writer.thing(line, one)
-    writer.end(list(links))
+    with ParcelWriter(out, its, wrote) as writer:
+        for line, one in zip(its.things, things, strict=True):
+            writer.thing(line, one)
+        writer.end(list(links))
     return out.getvalue()
 
 

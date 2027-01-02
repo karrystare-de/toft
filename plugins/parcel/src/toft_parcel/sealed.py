@@ -260,14 +260,14 @@ def not_a_parcel(why: str = "") -> HandlerError:
     )
 
 
-def too_new(made_by: str) -> HandlerError:
-    """PARCEL_TOO_NEW, also for a part of one (`made_by`: the toft that made it)."""
+def too_new(made_by: str, why: str = "") -> HandlerError:
+    """PARCEL_TOO_NEW, also for a part of one (`why`), by the toft that made it."""
     by = f"toft {made_by}" if made_by else "a newer toft"
     return HandlerError(
         ErrorCategory.UNSUPPORTED,
         "PARCEL_TOO_NEW",
         f"the parcel was made by {by}, and this is toft {toft_version() or '?'}, which can't read "
-        "it. Nothing was copied",
+        f"it{f' ({why})' if why else ''}. Nothing was copied",
         "Update toft here, then try it again.",
     )
 

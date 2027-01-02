@@ -17,6 +17,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.add` | main | S1 | Make a document of a text file from outside toft: a copy of it, or the file moved in. |
 | `docs.add_sections` | main | S1 | Add the sections that the template of a document's kind has and the document has not. |
 | `docs.archive` | main | S1 | Hide a document from lists, without deleting it; docs unarchive shows it again. |
+| `docs.back` | main | S1 | Take back documents and library files that a parcel brought: into the trash, or for good |
 | `docs.backlinks` | main | S0 | Say where the texts of these documents link to one, with the sentence around each link. |
 | `docs.broken_links` | main | S0 | Say which links of a document lead nowhere, and what each may have been meant to be. |
 | `docs.daily` | main | S1 | Open today's daily log, made from its template the first time you ask for it. |
@@ -59,7 +60,9 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.list` | main | S0 | List the documents, the last changed first: the tenant's and, from a tenant, personal's. |
 | `docs.make_task` | main | S1 | Make a task of a line in a document's checklist, and link the two. |
 | `docs.name_version` | main | S1 | Give one of a document's versions a name, or another one than it has. |
+| `docs.needs` | main | S0 | Say what comes into a parcel with documents and library files, and how large each is. |
 | `docs.new` | main | S1 | Write a new document: a note from its template, or any other kind, or your own text. |
+| `docs.out` | main | S0 | Give documents and library files as a parcel has them. |
 | `docs.place` | main | S1 | Keep where the cursor of a document is, so that its page opens there the next time. |
 | `docs.rename` | main | S1 | Give a document another title, and write it in the other documents that name this one. |
 | `docs.restore` | main | S1 | Bring a document back from the trash, its text and every version, within 30 days. |
@@ -73,6 +76,7 @@ Plugin `toft-docs` (import `toft_docs`), module `docs`.
 | `docs.show` | main | S0 | Show a document: its text (the draft, when it has one), its kind, fields and tags. |
 | `docs.start_project` | main | S1 | Start a project from a design: the project, its link to the design, and its first tasks. |
 | `docs.still_right` | main | S1 | Say that something is still right: the Review queue asks about it again in 90 days. |
+| `docs.take` | main | S1 | Take in the documents and library files of a parcel, each under its own id. |
 | `docs.tally` | main | S0 | Count the level's documents, and those created and changed on each day (modules only). |
 | `docs.template_reset` | main | S1 | Go back to the built-in template: new documents of the kind start from that one again. |
 | `docs.template_save` | main | S1 | Save a template of the level's own, which new documents of its kind start from. |
