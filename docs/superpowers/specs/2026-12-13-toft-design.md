@@ -11384,7 +11384,8 @@ text; the document opens at that very line, and never says it is there when it i
   for all who show them.
 - **A pin belongs to the level in which it was begun.** Its answer, its name, its notice and its Undo go there, whatever level is open by then,
   and over another level the notice says which it was, and no name: what a level calls its things is said in no other, and not in Global.
-  So does the notice of any form that was left: what its reader typed is there said to be kept, or not done, and a page of its level says the rest.
+  So does what `src/forms.ts` says of a form that was left: what its reader typed is there said to be kept, or not done, and a page of its level
+  says the rest. Another notice may still say a name there, as the Schedule's own does of an entry that was changed and left.
 - **Nothing goes from under the mouse or the cursor.** What is open now is not in Recent, so a click would take the line that was clicked
   from the list, and the others would move up. So as long as the mouse or the focus is in the menu, Recent stays as it is but
   for what was pinned out of it.

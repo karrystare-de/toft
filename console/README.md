@@ -521,7 +521,7 @@ Its server part comes first: "Add a screen" in the server's README. Then:
   - *What is typed outlives the form.* After `Esc`, Back, another page or another level it is there when the
     form is opened again for the same thing, until it was sent or thrown away. It is in the page's memory only,
     so the browser asks before a reload. A notice says that it is kept, with **Discard**, and in another level it
-    names nothing (`awayFrom`). The cursor is at its
+    names nothing (`awayFrom`); a notice that a form has of its own, as `EntryBox.vue`, still may. The cursor is at its
     end then, and at the end of a refused one that is put in the form, so the next letter goes on in it. Only a
     text that was sent, or the one that a thing has, is picked for the next letter to take its place.
   - *A form that is opened in two ways is two forms.* What was typed in one is found by its address alone
