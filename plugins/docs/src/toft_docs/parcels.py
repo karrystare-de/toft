@@ -29,7 +29,6 @@ from toft_docs.parcel_things import About, Carrier
 
 class _Parcels(DocsHandler):
     hidden = True
-    child_only = True
 
     @cached_property
     def carriers(self) -> Mapping[str, Carrier[Any]]:
@@ -75,6 +74,7 @@ class Take(_Parcels, DocsChange):
     """Take in the documents and library files of a parcel, each under its own id."""
 
     name = "docs.take"
+    child_only = True
     params_cls = TakeParams
     history_keys = ("taken", "dry_run")
 
@@ -112,6 +112,7 @@ class Back(_Parcels, DocsChange):
     when it never came whole."""
 
     name = "docs.back"
+    child_only = True
     params_cls = BackParams
     history_keys = ("gone",)
 

@@ -66,7 +66,7 @@ def test_a_module_says_by_type_how_its_things_are_carried():
         (spec(replace(CARRIED, schema=0)), "from 1 on"),
         (spec(replace(CARRIED, needs="notes.need")), "notes.needs"),
         (spec(needs={"hidden": False}), "hidden"),
-        (spec(out={"child_only": False}), "child-only"),
+        (spec(take={"child_only": False}), "child-only"),
         (spec(take={"params_cls": NeedsParams}), "TakeParams"),
         (spec(out={"reads_only": False, "safety_tier": "S1"}), "only read"),
         (spec(back={"reads_only": True, "safety_tier": "S0"}), "changes"),

@@ -486,8 +486,9 @@ def _wrong_carried(spec: ModuleSpec, type_: str, carried: Carried) -> str | None
         if found is None:
             no_such = f"{spec.name} has no such operation as {name!r}."
             return f"{no_such} {did_you_mean(name, handlers)}".rstrip()
-        if not (found.hidden and found.child_only and found.runs_in == "main"):
-            return f"{name} must be hidden and child-only, and run in main."
+        if not (found.hidden and (reads or found.child_only) and found.runs_in == "main"):
+            alone = "hidden" if reads else "hidden and child-only"
+            return f"{name} must be {alone}, and run in main."
         if not issubclass(found.params_cls, params_cls):
             return f"{name} must take {params_cls.__name__}."
         if found.reads_only != reads:
