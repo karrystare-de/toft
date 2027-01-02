@@ -135,7 +135,7 @@ class Export(ParcelHandler):
             raise not_written("its lock can't be taken")
         try:
             with ParcelCatalog.for_tenant(tenant) as catalog:
-                catalog.begin_export(run, str(folder), part.name)
+                catalog.begin_export(run, folder.absolute, part.name)
             try:
                 yield part
             except OSError as exc:  # its text may name more than the file
