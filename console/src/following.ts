@@ -9,6 +9,7 @@ import { get, inLevel, type Issue, post, sayLast } from './api'
 import { endOf, type Ended, isZip, NAMED } from './ends'
 import { labelOf } from './levels'
 import { hide, type Notice, notice, showEnds } from './notices'
+import { staySure } from './recognise'
 import type { Made } from './screens/tools/zips'
 import { hearCalls, type Run } from './undos'
 
@@ -293,12 +294,15 @@ watch(notice, (now, before) => {
 /** Follow them while the page is there: for the shell, once. `level`: the one its page is in; `to`
  * opens an address of a level; `zip`: what a notice says of one. */
 export function useFollowing(level: () => string | null, to: typeof open, zip: OfZip): void {
+  let rest: (() => void) | undefined
   onMounted(() => {
-    [on, here, open, ofZip] = [true, level, to, zip]
+    rest = staySure(() => toSee.size > 0) // what was seen is told too by a page that goes before its turn
+    ;[on, here, open, ofZip] = [true, level, to, zip]
     document.addEventListener('visibilitychange', shown)
     plan(GAP) // what the page itself shows is asked first
   })
   onBeforeUnmount(() => {
+    rest?.()
     on = false
     due = Infinity
     clearTimeout(timer)

@@ -102,6 +102,24 @@ it('loads no part of the page from a stranger', async () => {
   app.unmount()
 })
 
+// -- as the page goes ----------------------------------------------------------------------------
+
+it('says which ends were seen here also when it goes before its turn to ask, as at a reload', async () => {
+  const { forgetCalls, saw, turn, useFollowing } = await import('../src/following')
+  forgetCalls()
+  const app = shows({ setup() { useFollowing(() => 'acme', () => undefined, () => () => ({ text: '' })); return () => null } })
+  for (let nth = 0; nth < 4; nth += 1) void turn() // others ask first
+  saw('S1')
+  await new Promise((ok) => { setTimeout(ok, 1600) })
+  expect(cookies()).toEqual([])
+  const before = here.came.length
+  window.dispatchEvent(new Event('pagehide'))
+  await onItsWay()
+  expect(here.came[before]?.path).toBe('/api/calls/seen') // a page that is gone asks for no proof first
+  app.unmount()
+  forgetCalls()
+})
+
 // -- another tab -----------------------------------------------------------------------------------
 
 it('that says the levels changed has this one ask who is there first, and give nothing away', async () => {
