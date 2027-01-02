@@ -138,7 +138,7 @@ A part has five minutes, and should stay well under 200 seconds on a slow runner
 | `src/pages.ts` | `usePages(level)`: what is pinned and what was opened last, by one call; `pagesOf(level)` is what is known of it now, without asking. All who show some of it show the same: an answer to an earlier question never comes over a later one. `lookAgain(level)` after a change has one of them ask, and all show that. |
 | `src/quicks.ts` | What stands in Pinned and Recent, for the menu, Ctrl+K, the Knowledge home and G: `useQuicks(level)`. What is open now is not in Recent. `wayTo` is where one opens, `calledIn` its name, `wordOf` and `iconOf` what it is. `components/KeptLink.vue` is its link, which knows what to do with a pin of what is gone. |
 | `src/pinning.ts` | `usePinning(level)`: each change of a pin, with its notice and Undo. `usePagePin`: the pin of the page that is open, for `components/PagePin.vue`, which `components/PageTitle.vue` has beside the title. Alt+. is that button's; where none shows, `shell/PageKeys.vue` has the key and says why there is none. |
-| `src/shell/QuickLists.vue`, `QuickLine.vue`, `PinName.vue` | Both lists in the menu: opened, moved, named and taken off, with the mouse and with the keys. While its reader is in the menu (`held`) no line of Recent goes from its place. |
+| `src/shell/QuickLists.vue`, `QuickLine.vue`, `PinName.vue`, `CarriedPin.vue` | Both lists in the menu: opened, moved, named and taken off, with the mouse and with the keys. While its reader is in the menu (`held`) no line of Recent goes from its place. |
 | `src/links.ts` | `byClick`: a link that goes its own way, as to where a level was left, and is still a link for Ctrl and the middle button. |
 | `src/unsent.ts` | `useUnsent(name)`: a line that is typed and not sent yet, there again for who comes back to the page. In the page's memory only, so the browser asks before a reload, and leaving the page tells that it is kept, with **Discard**. Say what became of a line that was sent: `refused(line)` puts it back, also for who left meanwhile, and `taken(line)` forgets one that stayed in its field. `notAdded(line)` in `changes.ts` is the notice that says which it was. |
 | `src/behind.ts` | `useAsked`: what a page has asked for and not got yet, so that no key goes to a row that its filter leaves out. `useFilters`, `useList` and `useSortedList` say it for their page. |
@@ -382,7 +382,9 @@ Its server part comes first: "Add a screen" in the server's README. Then:
 - **F1 shows what works now, made of what registered**, so nothing writes that list: a button's line is
   its own words, and a key that no button shows says what it `does` (`useKey`). What a part of the page
   takes itself while it has the focus (rows, a picture, a text) it registers with `usePartKeys`, with
-  the few words that a person needs and how to get there.
+  the few words that a person needs and how to get there. What the page has on such a key waits meanwhile, and F1
+  says that too. What takes Esc beside a page, as a pin that the mouse carries, has keys of its own (`useOwnKeys`):
+  the page may have an Esc already.
 - **A row of a list is marked `data-row`, with what it is known by**: its id, or another name that stays
   when its title changes, and is no other row's in the list. `src/rows.ts` does the rest, once for each side of the page, so
   no screen listens for an arrow or looks after the focus of its rows. It walks from the filter (the field

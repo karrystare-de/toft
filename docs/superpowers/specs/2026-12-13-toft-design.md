@@ -11243,7 +11243,7 @@ text; the document opens at that very line, and never says it is there when it i
   one that is still being read. Over a text that is alone on the window the key works and a notice says what it did.
 - **A pin is the level's that shows the thing.** Personal's note that is pinned in a tenant stands first in that
   tenant, and nothing of Personal changes. An archived tenant takes none.
-- **It is a change like any other:** a run (`artifacts.pages`), a notice, and Undo. A thirteenth is refused, with the reason.
+- **It is a change like any other:** a run (`artifacts.views`), a notice, and Undo. A thirteenth is refused, with the reason.
 - **A thing in the trash keeps its pin,** and has it when it comes back; meanwhile it is in no list. The pin of one that is
   gone for good is struck through. Opening it says so, takes it off and offers the search.
 - **The lists come with how the menu was left,** in one answer, so the menu is drawn with them and waits for nothing. *(Options. A: the
@@ -11256,7 +11256,8 @@ text; the document opens at that very line, and never says it is there when it i
   for what was pinned out of it.
 - **A pin is moved** with the mouse, or with the keys: Space picks it up, the arrows move it, Space sets it down, and Esc or leaving the menu puts
   it back. A screen reader hears its number at each step. The focus stays on the pin that was moved, and goes to the next line when
-  one is taken off.
+  one is taken off. While the mouse carries a pin, Esc is for that, before whatever Esc does on the page beside it. And while a line has
+  the focus, Alt+. is for that line: F1 says so, and that the page's own waits until one is out of the menu.
 - **Only the pin of a list with a filter takes a name of its own** (F2 on it, or **Give it a name** in the notice of pinning). Every other has the name of its
   thing and follows it. F2 on one of those says so.
 - **The groups under the two lists are closed,** but for the one of the page that is open. One that is opened stays open, and so does a

@@ -14,7 +14,7 @@ import KeyHint from '../components/KeyHint.vue'
 import SaidWords from '../components/SaidWords.vue'
 import { focusIfLost } from '../focus'
 import { screenIn } from '../goto'
-import { matches, useKey } from '../keys'
+import { matches } from '../keys'
 import { isLeftOpen, leave } from '../menu'
 import { tell } from '../notices'
 import { type Kept, lookAgain, pagesOf, type Pin, type Recent, usePages } from '../pages'
@@ -23,6 +23,7 @@ import { calledIn, isAt, keyOf, recentOf, wordOf } from '../quicks'
 import { pageAt } from '../recent'
 import { RECENT } from '../screens'
 import { number } from '../text'
+import CarriedPin from './CarriedPin.vue'
 import QuickLine from './QuickLine.vue'
 
 const props = defineProps<{ level: string; held: boolean }>()
@@ -213,14 +214,15 @@ function clicked(event: MouseEvent): void {
   event.preventDefault()
   event.stopPropagation()
 }
-useKey(() => (carried.value?.by === 'mouse' ? 'cancel' : undefined), () => {
+function letGo(): void {
   grabbed = null
   putBack()
-}, { does: () => 'Put the pin back' })
+}
 </script>
 
 <template>
   <div ref="box" @keydown="pressed" @focusin="came" @focusout="left" @click.capture="clicked">
+    <CarriedPin v-if="carried?.by === 'mouse'" @back="letGo" />
     <details class="quicks" :open="isOpen('Pinned')">
       <summary @click.prevent="turn('Pinned')">Pinned<span v-if="pages" class="count">{{ pins.length }}</span></summary>
       <div ref="list" class="quick-pins" @pointerdown="grab" @pointermove="drag" @pointerup="drop" @pointercancel="drop">

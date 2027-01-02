@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { type Answers, type Asked, close, goTo, later, level as aLevel, open as opened, refused, settled, type ShownPage, START } from './page'
 import { keysNow } from '../src/keys'
 import { lookAgain } from '../src/pages'
+import { addresses } from './addresses'
 import { kept, Level } from './pinned'
 
 afterEach(close)
@@ -494,5 +495,29 @@ describe('what can’t be', () => {
     await page.press(' ')
     expect([its.sent, page.all('.is-moving').length]).toEqual([[], 0])
     expect(notice(page)).toContain('archived')
+  })
+})
+
+describe('on every page of a level', () => {
+  const ofLevel = addresses.filter(({ address }) => address.startsWith('/l/acme/'))
+  const pages = ofLevel.filter(({ path }, at) => ofLevel.findIndex((one) => one.path === path) === at)
+  it.each(pages)('$address: a pin is moved by mouse and by keyboard, and Esc puts it back before all that the page does with it', async ({ address, answers }) => {
+    const page = await open(address, { ...answers, ...some().answers })
+    const first = () => names(page, 'Pinned')[0]
+    const link = line(page, 'Pinned', 'Kế hoạch')
+    const point = (kind: string, clientY: number) => { link.dispatchEvent(new PointerEvent(kind, { bubbles: true, pointerId: 1, button: 0, clientY })); return settled() }
+    const was = location.href
+    await point('pointerdown', 10)
+    await point('pointermove', -40)
+    expect([first(), page.threw()]).toEqual(['Kế hoạch quý', null])
+    await page.press('Escape')
+    expect([first(), location.href]).toEqual(['Queries', was])
+    await point('pointerup', -40)
+    link.focus()
+    await page.press(' ')
+    await page.press('ArrowUp')
+    expect([first(), page.threw()]).toEqual(['Kế hoạch quý', null])
+    await page.press('Escape')
+    expect([first(), location.href]).toEqual(['Queries', was])
   })
 })
