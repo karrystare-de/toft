@@ -76,8 +76,8 @@ export function useCarrying({ all, list, cannot, move }: Pins) {
     const one = carried.value
     if (!one) return
     const at = now.findIndex((other) => keyOf(other) === one.key)
-    if (at === -1 && one.by === 'keys') untell() // it went: the key that was to set it down is no other line's (`steer`)
-    else if (at === -1 || (!one.by && at === one.to)) land() // or it is known where it was set down
+    if (at === -1) untell() // it went: the key or the button that lets go of it is for no other one
+    else if (!one.by && at === one.to) land()
   }, { flush: 'sync' })
 
   // -- the keys, while one is in the air
@@ -100,8 +100,8 @@ export function useCarrying({ all, list, cannot, move }: Pins) {
   const byMouse = computed(() => carried.value?.by === 'mouse')
   let pressed: { one: Pin; y: number; pointer: number; isMove: boolean; hears: AbortController } | null = null
   function grab(event: PointerEvent): void {
-    lose() // one whose button went up where nobody heard it
-    putBack() // one that the keys have
+    over()
+    putBack() // one that the keys have, or whose button went up where nobody heard it
     const line = (event.target as Element).closest<HTMLElement>('.quick-line')
     const one = pins.value.find((other) => keyOf(other) === line?.dataset.quick)
     if (!one || event.button !== 0 || event.ctrlKey || event.shiftKey || event.metaKey || (event.target as Element).closest('button')) return

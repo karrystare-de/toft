@@ -645,6 +645,13 @@ it.each([' ', 'Enter', 'Escape', 'ArrowDown'])('of a pin that went while the key
   await page.press(' ') // and the next one is for this line
   expect(page.all('.is-moving')).toHaveLength(1)
 })
+it('the notice that a pin is picked up goes with the menu', async () => {
+  const page = await open('/l/acme/today', some().answers)
+  await CARRIES.keys.carry(page, 'Queries', 2)
+  widen(700)
+  await settled()
+  expect([page.all('nav').length, notice(page)]).toEqual([0, ''])
+})
 it.each([['Escape', 'ArrowDown'], [' ', 'ArrowUp'], [' ', 'ArrowDown']])('the notice that a pin is picked up goes with %s after %s', async (key, before) => {
   const page = await open('/l/acme/today', some().answers)
   line(page, 'Pinned', 'Queries').focus()
@@ -771,10 +778,11 @@ describe('by mouse', () => {
     await CARRIES.mouse.letGo(page)
     expect(its.sent).toEqual([['move', { page: 'queries', place: 2 }]])
   })
-  it('a pin that is in the air as the menu goes is back, and nothing that the mouse does then moves it', async () => {
+  it.each(['pressed', 'in the air'])('a pin that is %s as the menu goes is moved by nothing that the mouse does then', async (how) => {
     const its = some()
     const page = await open('/l/acme/today', its.answers)
-    await CARRIES.mouse.carry(page, 'Queries', 3)
+    if (how === 'pressed') await point(line(page, 'Pinned', 'Queries'), 'pointerdown', 110)
+    else await CARRIES.mouse.carry(page, 'Queries', 3)
     widen(700)
     await settled()
     expect(page.all('nav')).toEqual([])

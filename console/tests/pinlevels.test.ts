@@ -150,8 +150,10 @@ describe.each([['another level', BOREALIS], ['Global', 'Alt+0']])('with %s open,
     expect(location.pathname).toBe('/l/acme/search')
   })
   it('the pin of what is gone for good, where it is taken off, and looks for it there', async () => {
-    const page = await show([new Level({ pins: [kept('document:DOC1', NAME, { gone: true, status: 'missing' })] }), others()], {}, { at: '/l/acme/queries' })
-    await page.click(line(page, NAME))
+    const acme = new Level({ pins: [kept('document:DOC1', NAME, { gone: true, status: 'missing' })] })
+    const page = await show([acme, others()], {}, { at: '/l/acme/queries' })
+    for (const key of ['G', '1']) await page.press(key) // what hears these is there in every level
+    expect([acme.pins, notice(page)]).toEqual([[], expect.stringContaining(NAME)])
     await page.press(elsewhere)
     expect(notice(page)).toMatch(/^In acme: artifacts\.views, .*Look for it/)
     await page.press('Alt+D')
