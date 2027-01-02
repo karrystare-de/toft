@@ -91,6 +91,13 @@ def test_a_take_and_its_undo_as_a_person_types_them(cli, doc, out):
     assert gone["id"] == doc
 
 
+def test_the_last_thing_that_was_made_goes_as_last(cli, doc, out):
+    words = ("parcel", "export", "@last", "--for-whom", "me", "--to", str(out))
+    path = report(cli, *words)["file"]
+    (one,) = report(cli, "parcel", "look", path)["things"]
+    assert one["id"] == doc
+
+
 def test_what_can_be_undone_is_completed_and_so_is_what_can_go(cli, doc, out):
     path = sent(cli, out)
     cli("docs", "delete", doc)

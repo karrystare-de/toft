@@ -7,9 +7,9 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import random
 import struct
 import zipfile
-import zlib
 from collections.abc import Callable
 from typing import Any
 
@@ -128,8 +128,10 @@ def lying_bomb() -> bytes:
 
 
 def overlapping() -> bytes:
-    """Fifield's: many names in the list for the same bytes of the file."""
-    whole = zipped(good(), lambda opened: opened.writestr("k", zlib.compress(bytes(1000)) * 500))
+    """Fifield's: many names in the list for the same bytes of the file. They don't unpack to
+    more than they are, so it is no bomb by its size."""
+    data = random.Random(161).randbytes(2**20)
+    whole = zipped(good(), lambda opened: opened.writestr("k", data))
     begins = whole.find(b"PK\x01\x02")
     ends = whole.rfind(b"PK\x05\x06")
     entries, at = [], begins
@@ -138,7 +140,7 @@ def overlapping() -> bytes:
         entries.append(whole[at : at + 46 + name + extra + comment])
         at += len(entries[-1])
     kernel = next(one for one in entries if one[46:47] == b"k")
-    for n in range(200):
+    for n in range(50):
         one = bytearray(kernel[:46] + b"k%03d" % n)
         struct.pack_into("<H", one, 28, 4)
         entries.append(bytes(one))
@@ -167,12 +169,13 @@ def changed(place: int) -> bytes:
     return bytes(data)
 
 
-def swapped() -> bytes:
-    """Another text in the place of the one in the list, its checksum put right."""
-    out = io.BytesIO()
+def swapped(path: str, was: bytes, now: bytes) -> bytes:
+    """Other words, as long, in the place of those in the list, their checksum put right."""
+    files, out = good(), io.BytesIO()
+    assert was in files[path] and len(was) == len(now)
     with zipfile.ZipFile(out, "w") as opened:
-        for path, data in (good() | {TEXTS: b'"Ho"\n'}).items():
-            opened.writestr(path, data)
+        for name, data in files.items():
+            opened.writestr(name, data.replace(was, now) if name == path else data)
         opened.writestr(CONTENTS, listed(good()))
     return out.getvalue()
 
@@ -217,7 +220,9 @@ HOSTILE: dict[str, tuple[Callable[[], bytes], str]] = {
     "a thing that is missing": (lambda: without(DOCUMENT), DAMAGED),
     "no links": (lambda: without(LINKS), DAMAGED),
     "a changed bit": (lambda: changed(3), DAMAGED),
-    "another text": (swapped, DAMAGED),
+    "another text": (lambda: swapped(TEXTS, b"Hi", b"Ho"), DAMAGED),
+    "another document": (lambda: swapped(DOCUMENT, b'"note"', b'"idea"'), DAMAGED),
+    "another name in its head": (lambda: swapped(HEAD, b"Kafka", b"Kafko"), DAMAGED),
     "cut off": (lambda: zipped(good())[:-40], DAMAGED),
     "only its beginning": (lambda: zipped(good())[:100], DAMAGED),
     "millions of lists": (crowded, UNSAFE),

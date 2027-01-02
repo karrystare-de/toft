@@ -80,7 +80,9 @@ def test_all_comes_out_as_it_went_in_byte_for_byte(work, home, out, clock):
         before = everything(s)
     clock.move(days=3)
     with home.level() as s:
+        dry = ok(take(s, path, dry_run=True)).report
         done = ok(take(s, path))
+        assert dry["links"] == done.report["links"]
         for what, was in before.items():
             assert everything(s)[what] == was, what
         assert done.report["new"] == 3 and len(before["versions"]) == 5

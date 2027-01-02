@@ -15,6 +15,7 @@ from .test_killed import holds
 PAST_THE_HEAD = {
     "more than it says", "a file that no list names", "a file of another thing",
     "a thing that is missing", "no links", "a changed bit", "another text",
+    "another document", "another name in its head",
 }  # fmt: skip
 IN_A_FILE = {"a changed bit", "another text"}  # a dry run copies none, so it finds none of these
 

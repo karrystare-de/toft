@@ -75,10 +75,12 @@ class Take(ParcelHandler):
             newer = newer_parts(parcel.head, self.carried)
             if newer is not None:
                 raise newer
-            parcel.reader.links()  # read: these, its list, and all that its head names is there
+            parcel.reader.links()  # first: with them its list is read, and all that its head names
             names = self._names(parcel.head.things, p.names)
             if p.dry_run:
-                return self._outcome(parcel, *self._look(parcel, names), p, links=0)
+                said, digests, warnings = self._look(parcel, names)
+                links = self._coming(parcel, said)
+                return self._outcome(parcel, said, digests, warnings, p, links=links)
             with one_at_a_time(self.context.tenant):
                 settle(self.context)
                 said, digests, warnings = self._look(parcel, names)
@@ -220,6 +222,18 @@ class Take(ParcelHandler):
                 raise
         self._progress.finish()
         return links
+
+    @staticmethod
+    def _coming(parcel: Parcel, said: Sequence[Said]) -> int:
+        """How many links would come: each that has an end which comes, as long as all of it can."""
+        if any(one["comes"] == Comes.TAKEN for one in said):
+            return 0
+        came = {one["id"] for one in said if one["comes"] in BRINGS}
+        ends = (
+            {own_part(str(link.get(end))) for end in ("source", "target")}
+            for link in parcel.reader.links()
+        )
+        return sum(1 for its in ends if its & came)
 
     def _linked(self, parcel: Parcel, came: list[str]) -> int:
         """Link what came as it was; how many of the parcel's links came with it. Those of a text
