@@ -214,7 +214,7 @@ class Take(ParcelHandler):
                     given = self._copied(parcel, some, temp.folder)
                     self._ask(operation, given, parcel, some, names, dry_run=False)
                 self._go_on()
-                links = self._linked(parcel, list(comes))
+                links = self._linked(parcel, new_ones(said))
                 with ParcelCatalog.for_tenant(self.context.tenant) as catalog:
                     catalog.end_take(request.run_id)
             except BaseException as exc:
@@ -225,19 +225,21 @@ class Take(ParcelHandler):
 
     @staticmethod
     def _coming(parcel: Parcel, said: Sequence[Said]) -> int:
-        """How many links would come: each that has an end which comes, as long as all of it can."""
+        """How many links would come, as `artifacts.take_links` makes them: each that has an end
+        which is new here, as long as all of it can."""
         if any(one["comes"] == Comes.TAKEN for one in said):
             return 0
-        came = {one["id"] for one in said if one["comes"] in BRINGS}
-        ends = (
-            {own_part(str(link.get(end))) for end in ("source", "target")}
-            for link in parcel.reader.links()
-        )
-        return sum(1 for its in ends if its & came)
+        came, count = {*new_ones(said)}, 0
+        for link in parcel.reader.links():
+            source, target = (own_part(str(link.get(end))) for end in ("source", "target"))
+            loses = link.get("type") == "supersedes"  # its target does, which no other one may
+            count += target in came or (source in came and not loses)
+        return count
 
     def _linked(self, parcel: Parcel, came: list[str]) -> int:
-        """Link what came as it was; how many of the parcel's links came with it. Those of a text
-        are there already, made by its module as it took the thing in."""
+        """Link what is new here (`came`) as it was; how many of the parcel's links came with it.
+        Those of a text are there already, made by its module as it took the thing in, and what came
+        out of the trash has its own still."""
         links = parcel.reader.links()
         done = self.context.dispatch("artifacts.take_links", links=links, came=came)
         return len(links) - int(done.report["left_out"])
@@ -312,6 +314,12 @@ class Take(ParcelHandler):
             warnings += (NAMES_IN_TEXTS,)
         brought = tuple(one["id"] for one in said if one["comes"] in BRINGS and not p.dry_run)
         return Outcome(report=report, warnings=warnings, artifacts=brought)
+
+
+def new_ones(said: Sequence[Said]) -> list[str]:
+    """The ids of what was not here before, in the trash neither: nothing else gets a link, or is
+    changed by one."""
+    return [one["id"] for one in said if one["comes"] == Comes.NEW]
 
 
 # -- what take, undo and doctor share ----------------------------------------------------------

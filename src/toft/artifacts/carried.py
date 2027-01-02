@@ -120,8 +120,9 @@ class TakeLinksParams(Params):
     came: list[str] | None = field(
         default=None,
         metadata={
-            "help": "The things that came and were not here before, by id: no link is made between "
-            "two others. Left out: all of them."
+            "help": "The things that came and were not here before, in the trash neither, by id. "
+            "No link is made between two others, and no other one loses its place. Left out: all "
+            "of them."
         },
     )
 
@@ -132,7 +133,11 @@ class TakeLinks(ArtifactsHandler):
     One that its module made already, as it took the thing in, gets the time it had; one that the
     owner made here stays as it is. One is left out when neither end of it came (`came`), as the
     owner may have taken it away here, when an end of it is not here, or when toft knows no such
-    link. One thing that another took the place of is that here too."""
+    link.
+
+    Of two things that came, the one whose place the other took is superseded here too. One that was
+    here before never is: no undo would put it back. That link is left out then, as one whose target
+    isn't superseded says what is not so."""
 
     name = "artifacts.take_links"
     params_cls = TakeLinksParams
@@ -153,13 +158,16 @@ class TakeLinks(ArtifactsHandler):
                 same = cat.link_between(link.source_id, link.type, link.target)
                 if same is not None and same.written_by != link.written_by:
                     continue
+                if same is None and link.type == "supersedes":
+                    may = came is None or link.target in came
+                    if not (may and self.superseded(cat, link)):
+                        left_out += 1
+                        continue
                 if same is not None:
                     cat.drop_link(same.id)
                     link = replace(link, id=same.id)
                 cat.add_link(link)
                 made += same is None
-                if same is None and link.type == "supersedes":
-                    self.supersede(cat, link)
         return {"made": made, "left_out": left_out}
 
     def read(self, levels: Levels, given: dict[str, Any]) -> LinkRow | None:
@@ -182,15 +190,17 @@ class TakeLinks(ArtifactsHandler):
         return levels.find(own_part(ref)) or levels.find(ref)
 
     @staticmethod
-    def supersede(cat: ArtifactCatalog, link: LinkRow) -> None:
-        """Its target came as one that was put away (`CarriedRead`): that is why."""
+    def superseded(cat: ArtifactCatalog, link: LinkRow) -> bool:
+        """Whether its target is superseded by its source now. It came as one that was put away
+        (`CarriedRead`), and that is why; one that came active never lost its place."""
         old = cat.artifact(link.target)
         if old is None or old.status != "archived":
-            return
+            return False
         refuse_cycle(cat, old.id, link.source_id)
         fields = settled(old, status="superseded")
         change(cat, old, **fields, superseded_by=link.source_id, archived_because=None)
         cat.set_mark(old.id, old.mark)  # it was so before it came: nothing changed it now
+        return True
 
 
 HANDLERS = (CarriedRead, TakeIn, TakeLinks)

@@ -8,8 +8,11 @@ import pytest
 
 from toft.session import Session
 from toft.testing import failed, ok
+from toft_parcel.zipped import LINKS
 
-from .conftest import export, file, note, take, warned
+from .conftest import PNG, export, file, note, parcel_of, take, warned
+from .hostile import AT, ID, good, packed, zipped
+from .test_take import rows
 
 
 def documents(s: Session) -> list[str]:
@@ -58,6 +61,114 @@ def test_what_was_here_before_stays(work, home, out, path):
         assert (done["new"], done["here"]) == (1, 2)
         ok(undo(s, done["undo"]))
         assert documents(s) == ["A", "B"] and trash(s) == ["C"]
+
+
+def state(s: Session, id_: str) -> tuple[Any, Any]:
+    got = ok(s.dispatch("artifacts.get", id=id_)).report
+    return got["status"], got["superseded_by"]
+
+
+@pytest.mark.parametrize("trashed", [False, True], ids=["here", "in the trash"])
+def test_what_was_here_keeps_its_place_when_one_comes_that_took_it_elsewhere(
+    work, home, out, trashed
+):
+    with work.level() as s:
+        old, new = note(s, "Old way"), note(s, "New way")
+        ok(s.dispatch("artifacts.link", source=new, target=old, type="supersedes"))
+        alone, both = export(s, out, old, name="alone"), export(s, out, old, new)
+    with home.level() as s:
+        ok(take(s, alone))
+        if trashed:
+            ok(s.dispatch("docs.delete", doc=old))
+        assert state(s, old) == ("archived", None)
+
+        dry, done = take(s, both, dry_run=True), take(s, both)
+
+        assert ok(dry).report["links"] == ok(done).report["links"] == 0
+        assert state(s, old) == ("archived", None) and state(s, new) == ("active", None)
+        ok(undo(s, done.run_id))
+        assert state(s, old) == ("archived", None)
+        if trashed:
+            ok(s.dispatch("docs.restore", doc=old))
+        ok(s.dispatch("docs.unarchive", doc=old))
+        assert warned(s.dispatch("artifacts.doctor")) == []
+
+
+def test_what_came_and_lost_its_place_there_has_lost_it_after_an_undo_and_a_take_too(
+    work, home, out
+):
+    with work.level() as s:
+        old, new = note(s, "Old way"), note(s, "New way")
+        ok(s.dispatch("artifacts.link", source=new, target=old, type="supersedes"))
+        both = export(s, out, old, new)
+    with home.level() as s:
+        done = ok(take(s, both)).report
+        assert done["links"] == 1 and state(s, old) == ("superseded", new)
+        ok(undo(s, done["undo"]))
+        again = ok(take(s, both)).report
+        assert again["back"] == 2 and state(s, old) == ("superseded", new)
+        assert warned(s.dispatch("artifacts.doctor")) == []
+
+
+def test_a_strangers_parcel_takes_no_thing_of_mine_its_place(s, out):
+    mine = note(s, "Mine")
+    ok(s.dispatch("docs.archive", doc=mine))
+    link = {"source": ID, "type": "supersedes", "target": mine, "revision": None,
+            "created_at": AT, "written_by": "owner"}  # fmt: skip
+    path = parcel_of(out, zipped(good() | {LINKS: packed([link])}))
+
+    done = ok(take(s, path)).report
+
+    assert done["links"] == 0 and state(s, mine) == ("archived", None)
+    ok(undo(s, done["undo"]))
+    ok(s.dispatch("docs.unarchive", doc=mine))
+    assert state(s, mine) == ("active", None)
+
+
+OF_ARTIFACTS = {
+    "artifacts": "SELECT * FROM artifacts",
+    "former_names": "SELECT name_key, artifact_id FROM former_names",
+    "links": "SELECT * FROM links WHERE type != 'mentions'",  # those follow the texts
+}
+OF_DOCS = ("documents", "versions", "library_files", "own_fields", "designs", "design_lines",
+           "design_numbers", "daily_logs", "drafts")  # fmt: skip
+
+
+def kept(s: Session) -> set[tuple[Any, ...]]:
+    """Each row of what the owner made."""
+    asked = [("artifacts", name, sql) for name, sql in OF_ARTIFACTS.items()]
+    asked += [("docs", name, f"SELECT * FROM {name}") for name in OF_DOCS]
+    return {(name, *row) for module, name, sql in asked for row in rows(s, module, sql)}
+
+
+def test_no_row_of_what_was_here_is_another_one_after_a_take_or_its_undo(work, home, out, clock):
+    with work.level() as s:
+        file(s, "logo.png", PNG + b"another")
+        plan = note(s, "Plan", "![[logo.png]] [[Other]] [[Mine]]", tags=["a", "b"])
+        other, new = note(s, "Other", "of work"), note(s, "New")
+        day = ok(s.dispatch("docs.daily")).report["id"]
+        design = ok(s.dispatch("docs.new", title="Design", kind="design")).report["id"]
+        ok(s.dispatch("artifacts.link", source=new, target=other, type="supersedes"))
+        path = export(s, out, plan, other, new, day, design)
+    with home.level() as s:
+        mine = note(s, "Mine", "[[Plan]] ![[logo.png]] [[Other]]", tags=["b"])
+        ok(s.dispatch("artifacts.link", source=mine, target=note(s, "Other"), type="related_to"))
+        ok(s.dispatch("docs.archive", doc="Other"))
+        ok(s.dispatch("docs.delete", doc=note(s, "Plan", "of home")))
+        ok(s.dispatch("docs.library_delete", file=file(s, "logo.png")))
+        ok(s.dispatch("docs.new", title="Of home", kind="design"))
+        log = ok(s.dispatch("docs.daily")).report
+        ok(s.dispatch("docs.draft", id=mine, text="typed", base=1))
+        before = kept(s)
+        assert len(before) > 30
+        clock.move(hours=1)
+
+        done = ok(take(s, path, names={day: "Log of work"})).report
+
+        assert done["new"] == 6 and before <= kept(s)
+        ok(undo(s, done["undo"]))
+        assert before <= kept(s)
+        assert ok(s.dispatch("docs.daily")).report["id"] == log["id"]
 
 
 def test_one_that_a_later_take_brought_back_is_that_ones(home, path):

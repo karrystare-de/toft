@@ -146,14 +146,45 @@ def test_a_link_that_toft_does_not_know_is_left_out_and_no_link_is_refused(s):
     assert links_of(s, a) == []
 
 
+def supersedes(source, target):
+    return {"type": "supersedes", "source": source, "target": target, "written_by": "owner",
+            "created_at": WHEN["created_at"]}  # fmt: skip
+
+
+def of(s, id_):
+    got = ok(s.dispatch("artifacts.get", id=id_))
+    return got["status"], got["superseded_by"]
+
+
+def test_nothing_that_was_here_before_loses_its_place_to_one_that_came(s):
+    away, active, came = reg(s, "q1"), reg(s, "q2"), ok(taken_in(s))["id"]
+    ok(s.dispatch("artifacts.set_status", id=away, status="archived"))
+
+    links = [supersedes(came, away), supersedes(came, active)]
+    assert taken_links(s, *links, came=[came]) == (0, 2)
+
+    assert of(s, away) == ("archived", None) and of(s, active) == ("active", None)
+    assert links_of(s, came, away, active) == []
+
+
+def test_one_that_came_loses_its_place_to_one_that_was_here_when_it_was_put_away(s):
+    mine, active = reg(s, "q1"), ok(taken_in(s, name="q2"))["id"]
+    away = ok(taken_in(s, archived=True))["id"]
+
+    links = [supersedes(mine, away), supersedes(mine, active)]
+    assert taken_links(s, *links, came=[away, active]) == (1, 1)
+
+    assert of(s, away) == ("superseded", mine) and of(s, active) == ("active", None)
+    assert [one["target"] for one in links_of(s, mine)] == [away]
+
+
 def test_two_that_took_each_other_s_place_are_refused(s):
     a, b = reg(s, "q3"), reg(s, "q4")
     for one in (a, b):
         ok(s.dispatch("artifacts.set_status", id=one, status="archived"))
-    link = {"type": "supersedes", "written_by": "owner", "created_at": WHEN["created_at"]}
 
-    result = as_(s, "maker", "artifacts.take_links", links=[
-        link | {"source": a, "target": b}, link | {"source": b, "target": a}])  # fmt: skip
+    links = [supersedes(a, b), supersedes(b, a)]
+    result = as_(s, "maker", "artifacts.take_links", links=links)
 
     err(result, "SUPERSEDES_CYCLE")
     assert ok(s.dispatch("artifacts.get", id=b))["status"] == "archived"
