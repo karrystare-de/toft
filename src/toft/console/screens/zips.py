@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from toft.console.screens.base import Action, Asked, Report, Route
 from toft.console.screens.commands import once_of
-from toft.console.transfers import Going
 from toft.dispatch import programs
 
 WHICH = ("kit", "size", "system")
@@ -20,7 +19,8 @@ def zips(asked: Asked) -> Report:
     said = asked.read("toolkit.zips")
     making = said.get("making")
     if making is not None:
-        making = {**making, "can_cancel": programs.waiting(making["run_id"])}
+        run = making["run_id"]
+        making = {**making, "can_cancel": run is not None and programs.waiting(run)}
     return {"zips": said["zips"], "making": making}
 
 
@@ -49,9 +49,7 @@ def one(asked: Asked) -> Report:
 
 def saved(asked: Asked) -> Report:
     """The file itself, for the browser to save."""
-    report, path = asked.opened("toolkit.zip_open", zip=asked.path["id"])
-    opened = path.open("rb", shared=True)
-    return {"file": Going(opened, report["bytes"], report["media"], report["name"], saved=True)}
+    return {"file": asked.going("toolkit.zip_open", saved=True, zip=asked.path["id"])}
 
 
 def delete(asked: Action) -> Report:

@@ -4,17 +4,20 @@ zips, how it has one made and stopped, and how the browser saves one."""
 from __future__ import annotations
 
 import io
+import json
 import threading
 import zipfile
 from collections.abc import Callable, Iterator
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any
 
 import pytest
 from toft_kit import downloads
 
 from toft.contracts import ExecutionResult
+from toft.core.locks import LockFolder, unlock
 from toft.core.tenant import toft_home
 from toft.dispatch import programs
 from toft.session import Session, TenantCommands
@@ -171,6 +174,13 @@ def test_one_that_something_changed_is_not_saved(real):
     assert make(real, once="b")["already"] is False
 
 
+def test_one_that_is_deleted_as_it_is_given_is_not_found(real, deleted_once_found):
+    id_ = make(real)["id"]
+    deleted_once_found("toolkit.zip_open")
+    gone = real.get(f"{ACME}zips/{id_}/file")
+    assert (gone.status, gone.error["code"]) == (404, "ZIP_NOT_FOUND") and gone.error["hint"]
+
+
 def test_after_its_seven_days_it_is_there_no_more(real):
     with clock_at(datetime(2027, 1, 4, 9, 30).astimezone()) as clock:
         at = f"{ACME}zips/{make(real)['id']}/file"
@@ -196,6 +206,25 @@ def test_an_archived_level_makes_none_and_still_gives_what_it_has(real):
 def test_a_kit_that_is_not_there_is_named_by_the_closest_one(real):
     refused = real.get(ACME + "kits/csvdocter/sizes")
     assert refused.status == 404 and "csvdoctor" in refused.error["hint"]
+
+
+def test_what_a_toft_of_before_makes_is_seen_and_stopped_where_it_was_started(real):
+    """A terminal's zip that began before an update: its word does not name the run."""
+    before = {name: said for name, said in MAKING.items() if name != "run_id"}
+    make(real)  # the toolkit has a folder there
+    with Session("acme", record=False, runs=False) as s:
+        its = Path(s.dispatch("storage.path", scope="toolkit").raise_for_error().report["path"])
+        gate = LockFolder.of(s.context, "toolkit", "zips").take_gate()
+    assert gate is not None
+    try:
+        (its / "cache").mkdir(parents=True)
+        word = json.dumps({"schema_version": 1, **before})
+        (its / "cache" / "making.json").write_text(word, encoding="utf-8")
+        said = real.get(ACME + "zips")
+    finally:
+        unlock(gate)
+    assert said.status == 200, said.error
+    assert said.json()["making"] == {**before, "run_id": None, "can_cancel": False}
 
 
 @pytest.fixture
