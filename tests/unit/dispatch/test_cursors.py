@@ -5,17 +5,28 @@ with a Dispatcher, `tests/unit/runtimes/test_cursors.py` with a runtime."""
 from __future__ import annotations
 
 import contextlib
+import sys
 import threading
+import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager
+from types import SimpleNamespace
 
 import pyarrow as pa
 import pytest
 
 from toft.contracts import ExecutionResult, Issue, Status
 from toft.core.errors import ErrorCategory, HandlerError
-from toft.dispatch import FetchConfig, FetchHandler, HandlerContext, Opener, Outcome, Request
+from toft.dispatch import (
+    FetchConfig,
+    FetchHandler,
+    HandlerContext,
+    Opener,
+    Outcome,
+    Request,
+    _cursors,
+)
 from toft.dispatch._cursors import Cursors, cursor_outcome
 from toft.dispatch._frames import Frame, Frames
 from toft.dispatch._history import History
@@ -294,6 +305,65 @@ def test_the_executor_gives_back_what_it_held_at_each_safe_point(here, step):
     here.open("C", "executor")
     LOOKS[step](here)
     assert here.drained == 1
+
+
+# -- what is said of it ---------------------------------------------------------------------------
+
+LOOSE = Issue("LOOSE", "its source was slow to close", "Nothing to do.", ErrorCategory.EXTERNAL)
+
+
+@pytest.mark.parametrize("dropped", [True, False])
+@pytest.mark.parametrize("says", ["error", "warning"])
+def test_what_a_close_that_nobody_waits_for_says_is_told(here, caplog, says, dropped):
+    """`close_all` gives it, of the dropped ones too; a safe point logs it."""
+    issue = Issue.from_error(DOWN) if says == "error" else LOOSE
+    status = Status.FAILED if says == "error" else Status.SUCCESS
+    here.close_cursor = lambda _: Outcome(status, **{f"{says}s": (issue,)})
+    here.open("C", "executor")
+    if dropped:
+        here.cursors.release("C")
+    assert [i.code for i in here.cursors.close_all()] == [issue.code]
+    here.open("D", "executor")
+    here.cursors.release("D")
+    here.cursors.close_released()
+    (logged,) = caplog.messages
+    assert "dropped cursor D" in logged and issue.code in logged and issue.message in logged
+
+
+@pytest.mark.parametrize("size", [True, 0, -1, 1.0, "2"])
+def test_a_size_that_is_no_whole_number_from_one_is_refused_as_its_run_s(here, size):
+    here.open("C", "main")
+    refused = here.cursors.next("C", size)
+    assert code_of(refused) == "INVALID_PARAMS" and refused.run_id == "C"
+    assert here.cursors.has("C") and here.store.events == []
+
+
+def test_one_unused_too_long_closes_at_the_very_next_safe_point_and_says_why(here, monkeypatch):
+    here.open("C", "main")
+    later = time.monotonic() + 10 * FetchConfig().cursor_idle_s
+    monkeypatch.setattr(_cursors, "time", SimpleNamespace(monotonic=lambda: later))
+    here.cursors.close_released()
+    assert not here.cursors.has("C") and here.shut_down == {"C"}
+    assert "it got no request for" in here.cursors.next("C", None).errors[0].message
+
+
+def test_a_call_stopped_once_its_cursor_is_kept_closes_nothing(here):
+    """`let_go` is for one that its call was still opening."""
+    here.open("C", "main")
+    here.cursors.let_go("C")
+    assert here.shut_down == set() and here.cursors.has("C")
+
+
+def test_a_runtime_keeps_what_a_step_writes_in_its_ticket_s_log_and_no_cursor_of_a_failed_call():
+    here = Here(in_runtime=True)
+    opened = ExecutionResult(run_id="C", operation=MANY.name, status="success")
+    frame = Frame(("C",), ("C",), Capture(1000), "lines", None, owns_log=True)
+    here.cursors.keep_if_open(MANY, opened, frame, recorded=True)
+    with here.cursors.serving("C"):
+        print("read one more", file=sys.stderr)
+    assert "read one more" in frame.log().text
+    here.keep("D", ExecutionResult.failed("D", MANY.name, Issue.from_error(DOWN)))
+    assert not here.cursors.has("D")
 
 
 # -- its lock ------------------------------------------------------------------------------------
