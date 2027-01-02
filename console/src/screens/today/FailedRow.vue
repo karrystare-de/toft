@@ -25,13 +25,14 @@ const name = computed(() => `${props.run.operation}${props.run.about ? ` ${props
 </script>
 
 <template>
-  <div class="day-row is-run" :class="{ 'is-well': run.ran_well }" :data-row="run.run_id">
+  <div class="day-row is-run" :class="{ 'is-well': run.ran_well_run }" :data-row="run.run_id">
     <div class="row tight">
       <StatusDot :status="run.status" />
       <RouterLink class="grow plain strong" :to="pageIn(level, 'runs', run.run_id)">{{ visible(name) }}</RouterLink>
+      <span v-if="run.dry_run" class="pill is-dry_run">dry run</span>
       <TimeOf class="muted small" :at="run.ended_at ?? run.started_at" />
     </div>
-    <p v-if="run.ran_well" class="small">Ran well since, <RouterLink :to="pageIn(level, 'runs', run.ran_well.run_id)"><TimeOf :at="run.ran_well.at" /></RouterLink>.</p>
+    <p v-if="run.ran_well_run" class="small">Ran well since, <RouterLink :to="pageIn(level, 'runs', run.ran_well_run)"><TimeOf :at="run.ran_well_at" /></RouterLink>.</p>
     <p v-if="run.error" class="day-why small"><SaidWords :text="run.error" /></p>
     <div class="row tight">
       <KeyButton in-row="run" small :unavailable="busy" @press="emit('again')">Re-run<span class="hidden">: {{ visible(name) }}</span></KeyButton>

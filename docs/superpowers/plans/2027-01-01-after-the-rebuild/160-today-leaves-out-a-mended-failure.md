@@ -28,11 +28,16 @@
   the next day. Only where a call's file has the day in its name are two days two calls, as `runs.failures` had it: a good
   file of today is not the one that yesterday lacks. Both counts are of the same days: the last three, or back to the visit before a longer time away.
 - **One that went well and then failed again** is a failure. The one before the good run is counted as mended.
-- **Cancelled, interrupted, partly done or still running** later runs mend nothing, and neither does a dry run.
-  So a *dry run that failed* stays until it was seen or is three days old, also when the same dry run went well later.
+- **Cancelled, interrupted, partly done or still running** later runs mend nothing.
+- **A dry run that failed is mended by the same call going well, dry or real; a real one by a real one alone**
+  *(decided at the review, 2027-01-02)*: a dry run tells what would be done and does nothing, so Re-run of a failed one
+  does what it was for. The row says "dry run" when it was one.
 - **What was seen is seen first**: it is in neither number, and comes back to the one it belongs to with the Undo.
   "Seen" can be said to a mended one as well.
-- **A mended one holds no time away open**, as nobody says "Seen" to what is not shown.
+- **A mended one holds no time away open**, as nobody says "Seen" to what is not shown. The look that ends the time
+  away keeps what it began with *(found at the review)*: the page asks with the `back_to` of its first answer as long as
+  it is open, so its rows never go from under the hand, and "All seen" leaves the mended ones there. The next page has the
+  three days again.
 
 **Who asks `runs.failures`, and whether they go by the rule:**
 

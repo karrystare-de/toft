@@ -16,6 +16,7 @@ import FailedRow from './FailedRow.vue'
 import PartCard from './PartCard.vue'
 import RefusedLine from './RefusedLine.vue'
 import type { Part } from './parts'
+import type { Failed } from './shapes'
 
 const props = defineProps<{
   level: string; part: Part<'failures'>
@@ -40,11 +41,18 @@ const older = computed(() => shown.value.filter(({ older: is }) => is).map(({ ru
 /** Those that are behind "Show more", where nobody sees them. */
 const hidden = computed(() => runs.value.filter(({ older: is }) => is).length - older.value.length)
 const among = (status: string) => withQuery(pageIn(props.level, 'runs'), { status })
-const from = computed(() => (props.part.is?.older && props.part.is.back_to ? `since your visit, ${timed(props.part.is.back_to)}` : 'last 3 days'))
+const from = computed(() => {
+  const { older: some, mended: well, back_to: visit } = props.part.is ?? {}
+  return visit && (some || well) ? `since your visit, ${timed(visit)}` : 'last 3 days'
+})
 const mended = computed(() => (props.withMended ? props.part.is?.mended_runs ?? [] : []))
 /** Whether the words on how many more there are belong to the last row of the card: not once others follow. */
 const isRest = (words: boolean) => (words && !mended.value.length ? '' : undefined)
 const mendedCut = computed(() => (props.withMended ? (props.part.is?.mended ?? 0) - mended.value.length : 0))
+const rowOf = (run: Failed) => ({
+  level: props.level, run, making: props.making(run.run_id), busy: props.busy, noLog: props.noLog,
+  onAgain: () => emit('again', run.run_id), onNote: (text: string) => emit('note', text), onSeen: () => emit('seen', [run.run_id], run.run_id),
+})
 const card = useTemplateRef('card')
 defineExpose({
   /** Go to the first of those that ran well since, once they show. */
@@ -54,7 +62,7 @@ defineExpose({
 
 <template>
   <PartCard ref="card" :part="part" title="Recent failures" :count="from" rows="failures">
-    <FailedRow v-for="run in shown" :key="run.run_id" :level="level" :run="run" :making="making(run.run_id)" :busy="busy" :no-log="noLog" @again="emit('again', run.run_id)" @note="emit('note', $event)" @seen="emit('seen', [run.run_id], run.run_id)" />
+    <FailedRow v-for="run in shown" :key="run.run_id" v-bind="rowOf(run)" />
     <p v-if="hidden" class="muted small">{{ many(hidden, 'failure') }} from before the last 3 days {{ hidden === 1 ? 'is' : 'are' }} further down.</p>
     <div v-if="runs.length > FIRST" :data-rest="isRest(!all)"><KeyButton alike small @press="all = !all">{{ all ? 'Show fewer' : `Show ${runs.length - FIRST} more` }}</KeyButton></div>
     <p v-if="cut > 0" class="small" :data-rest="isRest(runs.length <= FIRST)">And {{ number(cut) }} more among the runs that <RouterLink :to="among('failed')">failed</RouterLink>, <RouterLink :to="among('interrupted')">were interrupted</RouterLink>, or <RouterLink :to="among('partial')">did a part of it</RouterLink>.</p>
@@ -64,7 +72,7 @@ defineExpose({
       <span class="muted small grow">{{ many(older.length, 'failure') }} here from before the last 3 days.</span>
       <KeyButton alike small :unavailable="notActive(level) ?? making('older')" @press="emit('seen', older, 'older')">All seen</KeyButton>
     </div>
-    <FailedRow v-for="run in mended" :key="run.run_id" :level="level" :run="run" :making="making(run.run_id)" :busy="busy" :no-log="noLog" @again="emit('again', run.run_id)" @note="emit('note', $event)" @seen="emit('seen', [run.run_id], run.run_id)" />
+    <FailedRow v-for="run in mended" :key="run.run_id" v-bind="rowOf(run)" />
     <p v-if="mendedCut > 0" class="small" data-rest>And {{ number(mendedCut) }} more that ran well since, among the <RouterLink :to="among('failed')">failed runs</RouterLink>.</p>
   </PartCard>
 </template>

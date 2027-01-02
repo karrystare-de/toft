@@ -24,7 +24,8 @@ SCREEN, CARD, AWAY = "today", "start", "away"  # what is kept of "Start here" on
 
 
 def part(asked: Asked) -> Report:
-    return asked.read("day.show", parts=[asked.path["part"]], wide=True)
+    """`back_to`: how far back the failures went when this page was opened (`day.show`)."""
+    return asked.read("day.show", parts=[asked.path["part"]], wide=True, **asked.given)
 
 
 def start(asked: Asked) -> Report:
@@ -123,9 +124,9 @@ ROUTES = (
     Route("GET", "today/start", start, apart=True),
     Route("GET", "today/start/counts", start_counts, apart=True),  # it looks into folders too
     Route("POST", "today/start", put_away, takes=("put_away",)),
-    Route("GET", "today/{part}", part, apart=True),
+    Route("GET", "today/{part}", part, takes=("back_to",), apart=True),
     Route("POST", "today/visit", visit, takes=("at",)),
-    Route("POST", "today/seen", seen, takes=("runs",)),
+    Route("POST", "today/seen", seen, takes=("runs", "back_to")),
     Route("POST", "today/tick", tick, takes=TICK),
     Route("POST", "today/line", line, takes=("text",)),
 )

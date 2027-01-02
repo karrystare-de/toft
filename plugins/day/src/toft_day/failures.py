@@ -23,11 +23,11 @@ from toft_day.catalog import DayCatalog, Window, window
 # `mended` count the rest
 SHOWN = 50
 _SEEN = "Once you have seen one: toft day seen RUN_ID"
-TOLD = ("operation", "about", "status", "ended", "error", "run_id")
+TOLD = ("operation", "about", "dry_run", "status", "ended", "error")  # and its id
 
 
 def failures(asked: Asked) -> Report:
-    seen = _window(asked)
+    seen = _window(asked).reaching(asked.back_to)
     said = asked.read("runs.failures", **seen.asks(), limit=SHOWN)
     runs, total = said["failures"], said["total"]
     older = sum(_is_older(one, seen) for one in runs)
@@ -38,9 +38,7 @@ def failures(asked: Asked) -> Report:
         runs += [one for one in away["failures"] if one["run_id"] not in have]
         older = away["total"]
     report: Report = {
-        "runs": [
-            {**one, "older": _is_older(one, seen)} if asked.wide else _line(one) for one in runs
-        ],
+        "runs": [_wide(one, seen) if asked.wide else line(one) for one in runs],
         "total": total,
         "since": local_time(seen.back_to or seen.since) if not asked.wide else seen.since,
         "back_to": seen.back_to,
@@ -49,9 +47,7 @@ def failures(asked: Asked) -> Report:
     if mended := said["mended"]:
         report["mended"] = mended
         if asked.wide:
-            report["mended_runs"] = [
-                {**one, "older": _is_older(one, seen)} for one in said["mended_runs"]
-            ]
+            report["mended_runs"] = [_wide(one, seen) for one in said["mended_runs"]]
     if refused := said["refused"]:
         report["refused"] = refused
     report["hint"] = _hint(asked, total, older, mended, refused)
@@ -59,8 +55,8 @@ def failures(asked: Asked) -> Report:
 
 
 def _hint(asked: Asked, total: int, older: int, mended: int, refused: int) -> str:
-    well = [f"{mended} failed and ran well since: toft today failures --wide"]
-    well = well if mended and not asked.wide else []  # who asked for all there is has them
+    told = bool(mended) and not asked.wide  # who asked for all there is has them
+    well = [f"{mended} failed and ran well since: toft today failures --wide"] if told else []
     if not total:
         none = "Nothing is left to look at" if mended else "Nothing failed since then"
         more = [*well, *([said_refused(refused)] if refused else [])]
@@ -103,6 +99,22 @@ def _window(asked: Asked) -> Window:
         return window(None, (), asked.at)
 
 
-def _line(run: Mapping[str, Any]) -> Report:
-    line = {**run, "ended": None if run["ended_at"] is None else local_time(run["ended_at"])}
-    return {key: line[key] for key in TOLD}
+def _wide(run: Mapping[str, Any], seen: Window) -> Report:
+    return whole(run) | {"older": _is_older(run, seen)}
+
+
+def whole(run: Mapping[str, Any]) -> Report:
+    """A failed run with all there is of it. When the same call ran well since is told as a person
+    reads it (`ran_well`), and for a page by its moment and its run too."""
+    well = run["ran_well"]
+    if well is None:
+        return dict(run)
+    told = {"ran_well": local_time(well["at"]), "ran_well_at": well["at"]}
+    return {**run, **told, "ran_well_run": well["run_id"]}
+
+
+def line(run: Mapping[str, Any], more: tuple[str, ...] = ()) -> Report:
+    """What a person reads of it in a terminal, with `more` of it."""
+    told = whole(run)
+    ended = run["ended_at"] and local_time(run["ended_at"])
+    return {key: ended if key == "ended" else told[key] for key in (*TOLD, *more, "run_id")}

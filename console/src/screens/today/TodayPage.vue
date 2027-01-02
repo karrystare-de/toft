@@ -79,7 +79,7 @@ const line = computed(() => {
     ...(lacks.length ? [`not all known: the ${lacks.map((name) => WORDS[name]).join(', the ')}`] : []), ...(asking ? ['asking…'] : []),
     ...(isSaid || failed.length || lacks.length || asking || !none ? [] : [`nothing ${none}`]),
   ]
-  return mended.value ? [before, after].map((some) => some.join(' · ')) : [[...before, ...after].join(' · '), '']
+  return mended.value ? { before: before.join(' · '), after: after.join(' · ') } : { before: [...before, ...after].join(' · '), after: '' }
 })
 const withMended = ref(false)
 useKept('the day: failures that ran well since', withMended)
@@ -159,7 +159,7 @@ function started(id: string): void {
 const { of: rerun, busy, start: again, done: rerunDone } = useRerun()
 const wentAgain = () => void ask('running', 'failures')
 const { changeOf: say, makingOf: saying } = useChanges(() => level, () => ask('failures'))
-const seen = (runs: string[], one: string) => say<{ seen: number }>(one, ['today', 'seen'], { runs }, ({ seen: n }) => `Marked ${many(n, 'failure')} as seen (day.seen).`)
+const seen = (runs: string[], one: string) => say<{ seen: number }>(one, ['today', 'seen'], { runs, back_to: parts.failures.is?.back_to ?? null }, ({ seen: n }) => `Marked ${many(n, 'failure')} as seen (day.seen).`)
 
 // three lists have something to run in their rows: one key for all, as it is one thing on a page
 const run = inRow('run')
@@ -175,7 +175,7 @@ const backup = computed(() => !parts.backup.is || !!parts.backup.failure || part
     <div class="row">
       <div class="grow">
         <h1>Today</h1>
-        <div class="muted day-line">{{ line[0] }}<template v-if="mended"><template v-if="line[0]"> · </template><KeyButton alike look="link" :aria-expanded="withMended" @press="turnMended">{{ number(mended) }} failed and ran well since</KeyButton><template v-if="line[1]"> · {{ line[1] }}</template></template></div>
+        <div class="muted day-line">{{ line.before }}<template v-if="mended"><template v-if="line.before"> · </template><KeyButton alike look="link" :aria-expanded="withMended" @press="turnMended">{{ number(mended) }} failed and ran well since</KeyButton><template v-if="line.after"> · {{ line.after }}</template></template></div>
       </div>
       <KeyButton act="copyUpdate" @press="telling = true">Copy as update…</KeyButton>
       <RouterLink v-if="!parts.log.is || parts.log.is.id || stopped" class="button" :to="pageIn(level, 'daily')">Open the daily log</RouterLink>

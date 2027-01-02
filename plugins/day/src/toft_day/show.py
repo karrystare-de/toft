@@ -17,7 +17,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from toft.contracts import Issue, Status
-from toft.core.ages import stamp
+from toft.core.ages import parse_moment, stamp
 from toft.core.errors import ErrorCategory, HandlerError
 from toft.core.params import Params
 from toft.dispatch import Handler, Outcome, Request
@@ -66,6 +66,13 @@ class ShowParams(Params):
     own: bool = field(
         default=False,
         metadata={"help": "This level's own tasks and entries alone, without Personal's."},
+    )
+    back_to: str | None = field(
+        default=None,
+        metadata={
+            "help": "Failures also from this moment on, a UTC timestamp: `back_to` of an earlier "
+            "answer. A page that stays open keeps so what it showed after a time away."
+        },
     )
     standup: bool = field(
         default=False,
@@ -144,7 +151,11 @@ class Show(Handler):
         if p.standup:
             return self._standup(p)
         wanted = parts_wanted(p.parts, PARTS, NAMED, "day")
-        asked = Asked(context=self.context, at=clock.now(), wide=p.wide, own=p.own)
+        if p.back_to is not None:
+            parse_moment(p.back_to, "back_to")  # refused here, and not as a part that can't be read
+        asked = Asked(
+            context=self.context, at=clock.now(), wide=p.wide, own=p.own, back_to=p.back_to
+        )
         report: Report = {"day": str(asked.day), "week": asked.day.isocalendar().week}
         if p.wide:
             report["at"] = stamp(asked.at)

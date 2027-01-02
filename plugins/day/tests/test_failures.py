@@ -394,7 +394,10 @@ def test_what_ran_well_since_is_left_out_and_counted(s, clock):
     wide = failures(s, wide=True)
     assert (wide["total"], wide["mended"]) == (1, 1)
     (one,) = wide["mended_runs"]
-    assert (one["run_id"], one["ran_well"]["run_id"], one["older"]) == (first, again, False)
+    assert (one["run_id"], one["ran_well_run"], one["older"]) == (first, again, False)
+    # as a person reads it, and as a page does
+    assert (one["ran_well"], one["ran_well_at"]) == ("2026-12-21 08:00:00", clock.ago(hours=1))
+    assert wide["runs"][0]["ran_well"] is None
     assert "--wide" not in wide["hint"]  # that is what was asked
     mend(s, clock, second, minutes=5)
     said = failures(s)
@@ -412,8 +415,20 @@ def test_midnight_is_no_matter_and_what_failed_after_it_went_well_is_a_failure(s
     assert (ids(s), failures(s)["mended"]) == ([last], 1)
 
 
+def test_a_dry_run_says_so_and_is_mended_by_one_that_went_well(s, clock):
+    """Re-run makes a dry run again: what that one was to tell was told then."""
+    dry, real = ran(s, clock, minutes=9), ran(s, clock, minutes=8)
+    params = "UPDATE runs SET params_json = ? WHERE id = ?"
+    rows("runs", params, '{"dry_run": true}', dry)
+    wide = failures(s, wide=True)["runs"]
+    assert [(one["run_id"], one["dry_run"]) for one in wide] == [(real, False), (dry, True)]
+    rows("runs", params, '{"dry_run": true}', mend(s, clock, dry, minutes=4))
+    assert (ids(s), failures(s)["mended"]) == ([real], 1)
+
+
 def test_the_day_and_the_week_go_by_one_rule(s, clock):
-    """What a later dry run, or one that somebody cancelled, did not do is still to be looked at."""
+    """What a later dry run, or one that somebody cancelled, did not do is still to be looked at.
+    Each says when the same call ran well, as one reads it, and a page gets its run too."""
     well, dry, cancelled, _ = (ran(s, clock, minutes=minutes) for minutes in (9, 8, 7, 6))
     mend(s, clock, well, minutes=5)
     params = "UPDATE runs SET params_json = ? WHERE id = ?"
@@ -424,7 +439,13 @@ def test_the_day_and_the_week_go_by_one_rule(s, clock):
     assert (said["total"], said["mended"]) == (3, 1)
     week = ok(s.dispatch("day.week", parts=["failed"]))["failed"]
     assert (week["total"], week["still"]) == (4, 3)
-    assert [one["run_id"] for one in week["runs"] if one["ran_well"]] == [well]
+    assert [(one["run_id"], one["ran_well"]) for one in week["runs"] if one["ran_well"]] == [
+        (well, "2026-12-21 08:55:00")
+    ]
+    assert {one["dry_run"] for one in week["runs"]} == {False}
+    wide = ok(s.dispatch("day.week", parts=["failed"], wide=True))["failed"]["runs"]
+    (one,) = [one for one in wide if one["run_id"] == well]
+    assert (one["ran_well"], one["ran_well_at"]) == ("2026-12-21 08:55:00", clock.ago(minutes=5))
 
 
 def test_one_that_was_seen_is_not_among_those_that_ran_well_either(s, clock):
@@ -465,6 +486,52 @@ def test_one_that_ran_well_since_holds_no_time_away_open(s, clock):
     assert failures(s)["back_to"] is not None
     visit(s, clock)
     assert failures(s)["back_to"] is None
+
+
+def test_a_page_that_stays_open_has_what_its_look_began_with(s, clock):
+    """It is looked at as it opens, which ends the time away: the next page has the three days."""
+    visit(s, clock)
+    clock.later(days=10)
+    old = [ran(s, clock, days=days) for days in (6, 5)]
+    for one in old:
+        mend(s, clock, one, days=2)
+    began = failures(s, wide=True)
+    assert [one["older"] for one in began["mended_runs"]] == [True, True]
+    visit(s, clock)
+    assert "mended" not in failures(s, wide=True)
+    assert failures(s, wide=True, back_to=began["back_to"]) == began
+    clock.later(hours=1)
+    now = failures(s, wide=True, back_to=began["back_to"])
+    assert (now["back_to"], now["mended_runs"]) == (began["back_to"], began["mended_runs"])
+    # where it stands it is seen too, and nowhere else
+    refused(s.dispatch("day.seen", runs=old[:1]), "FAILURE_NOT_FOUND")
+    assert ok(s.dispatch("day.seen", runs=old[:1], back_to=began["back_to"]))["seen"] == 1
+    now = failures(s, wide=True, back_to=began["back_to"])
+    assert [one["run_id"] for one in now["mended_runs"]] == old[1:]
+
+
+def test_all_seen_leaves_a_page_those_that_ran_well_since(s, clock):
+    visit(s, clock)
+    clock.later(days=10)
+    missed, mended = ran(s, clock, days=6), ran(s, clock, days=5)
+    mend(s, clock, mended, days=2)
+    began = failures(s, wide=True)
+    assert (began["older"], began["mended"]) == (1, 1)
+    ok(s.dispatch("day.seen", runs=[missed]))
+    now = failures(s, wide=True, back_to=began["back_to"])
+    assert (now["total"], now["mended_runs"]) == (0, began["mended_runs"])
+
+
+def test_a_page_goes_no_less_far_back_than_the_days_do(s, clock):
+    visit(s, clock)
+    visited = failures(s)["since"]
+    assert failures(s, back_to=clock.ago(hours=5))["since"] == visited
+    clock.later(days=9)
+    missed = ran(s, clock, days=8)
+    assert ids(s) == [missed]
+    assert [one["run_id"] for one in failures(s, back_to=clock.ago(days=5))["runs"]] == [missed]
+    for name in ("day.show", "day.seen"):
+        refused(s.dispatch(name, back_to="yesterday-ish"), "INVALID_PARAMS")
 
 
 def test_those_that_ran_well_since_fill_no_place_of_what_is_to_be_looked_at(s, clock, monkeypatch):

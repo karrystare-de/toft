@@ -208,6 +208,18 @@ def test_a_tick_that_names_no_line_as_it_was_or_no_task_is_refused(start):
     assert up.calls == []
 
 
+def test_the_failures_go_as_far_back_as_the_page_says_that_its_look_did(start):
+    """It is opened with them, and each time that it asks again it says so."""
+    up = start({"day.show": {"day": "2026-12-21"}, "day.seen": {"seen": 1}})
+    at = "2026-12-14T12:00:00.000+00:00"
+    assert up.browser.get(f"{ACME}today/failures?back_to={at.replace('+', '%2B')}").status == 200
+    assert up.browser.post(ACME + "today/seen", {"runs": ["A"], "back_to": at}).status == 200
+    assert up.calls == [
+        ("read", "day.show", {"parts": ["failures"], "wide": True, "back_to": at}),
+        ("dispatch", "day.seen", {"runs": ["A"], "back_to": at}),
+    ]
+
+
 def _one_part(said, **asked):
     (part,) = asked["parts"]
     return {"day": "2026-12-21", part: said[part]} if part in said else {"not_here": [part]}

@@ -48,6 +48,10 @@ class SeenParams(Params):
             "asked_by": AskedBy("day.unseen", ()),  # nothing, when no failure shows
         },
     )
+    back_to: str | None = field(
+        default=None,
+        metadata={"help": "Take also those that only a page shows that stayed open (day.show)."},
+    )
 
 
 class Seen(DayHandler):
@@ -63,9 +67,10 @@ class Seen(DayHandler):
         now = clock.now()
         ids = list(dict.fromkeys(one.strip().upper() for one in request.params.runs))
         seen = self.window(now)
+        shows = seen.reaching(request.params.back_to)
         if not ids:
             return self.of_none(seen)
-        runs = self.ended(seen, ids)
+        runs = self.ended(shows, ids)
         failed = {run_id for run_id, _ in runs}
         others = self.others([one for one in ids if one not in failed])
         if not runs:
@@ -122,13 +127,9 @@ class Seen(DayHandler):
     def ended(self, seen: Window, ids: Sequence[str]) -> list[tuple[str, str]]:
         """Which of these runs are failures that show, or ran well since, each with when it ended:
         a page may have one of those still, or show them."""
-        found = self.context.read(
-            "runs.failures",
-            **{**seen.asks(), "but": [], "mended": True},
-            ids=list(ids),
-            well=False,
-            limit=max(len(ids), 1),
-        ).report["failures"]
+        asks = {**seen.asks(), "but": [], "ids": list(ids), "limit": max(len(ids), 1)}
+        said = self.context.read("runs.failures", **asks).report
+        found = said["failures"] + said["mended_runs"]
         return [(one["run_id"], one["ended_at"] or one["started_at"]) for one in found]
 
 

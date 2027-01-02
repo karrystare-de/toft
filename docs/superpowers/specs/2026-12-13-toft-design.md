@@ -2397,8 +2397,8 @@ after it.
   has some words) *(ticket 127)*. A job that goes on though the call which started it is over (the
   `db.fetch_all` of a `query.fetch_all`, whose main was killed) is listed and counted by itself
   until it ends. That call is no failure meanwhile, and then one whose error says how the job ended
-  *(2026-12-30, ticket 99)*. A failure ran well since when a later run of the same call did, and no dry run:
-  that did nothing of it. Who asks for what is to be looked at (`mended=False`) has those left out and told apart
+  *(2026-12-30, ticket 99)*. A failure ran well since when a later run of the same call did. A dry
+  run does it for a dry run alone, as it did nothing of it, and a real one for both *(decision, 2027-01-02)*. Who asks for what is to be looked at (`mended=False`) has those left out and told apart
   *(2027-01-02, ticket 160)*.
   What the callers saw is no part of it (`as_seen`), so a pipeline or a query that was mended and run from its page
   counts. Two calls with the same id are of the same thing, and with two ids of two; where one has none, as in a
@@ -12313,7 +12313,9 @@ starts that time again *(owner, ticket 56)*.
   - **Failures** are those of the last three days, without those after which the same call went well
     *(2027-01-02, ticket 160; until then each of those stayed, and said so)*: the line under the title says how many
     those are ("2 failed and ran well since"), and shows them in the card. After a longer time away they go back to the visit before it, and the card says of which day that
-    was. Each goes from the list and from every count once it was "Seen", however new it is
+    was. That look ends the time away when none is left of it but such as ran well since; the page shows them as long as
+    it is open, so no row goes from under the hand, and the next one has the three days again. A dry run that failed says
+    that it was one. Each goes from the list and from every count once it was "Seen", however new it is
     *(2026-12-29, ticket 99; until then only one from before the three days did)*; that means the ones
     that stood there as it was pressed. Older ones stay until then. When
     there are none, the next visit ends the time away. A visit is the

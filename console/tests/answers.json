@@ -27867,6 +27867,7 @@
               "error_code": "SCOPE_NOT_FOUND",
               "error": "no scope 'nowhere'",
               "ended_at": "2026-12-22T14:00:07.000+00:00",
+              "dry_run": false,
               "ran_well": null,
               "older": false
             },
@@ -27887,6 +27888,7 @@
               "error_code": "SCOPE_NOT_FOUND",
               "error": "no scope 'old'",
               "ended_at": "2026-12-22T14:00:07.000+00:00",
+              "dry_run": false,
               "ran_well": null,
               "older": true
             }
@@ -27914,10 +27916,10 @@
               "error_code": "SCOPE_NOT_FOUND",
               "error": "no scope 'raw'",
               "ended_at": "2026-12-22T14:00:07.000+00:00",
-              "ran_well": {
-                "run_id": "01K00000000000000000000406",
-                "at": "2026-12-22T14:00:00.000+00:00"
-              },
+              "dry_run": false,
+              "ran_well": "2026-12-22 12:00:00",
+              "ran_well_at": "2026-12-22T14:00:00.000+00:00",
+              "ran_well_run": "01K00000000000000000000406",
               "older": false
             }
           ],
@@ -28138,6 +28140,7 @@
             "error_code": "SCOPE_NOT_FOUND",
             "error": "no scope 'nowhere'",
             "ended_at": "2026-12-22T14:00:07.000+00:00",
+            "dry_run": false,
             "ran_well": null,
             "older": false
           }
@@ -28165,10 +28168,10 @@
             "error_code": "SCOPE_NOT_FOUND",
             "error": "no scope 'raw'",
             "ended_at": "2026-12-22T14:00:07.000+00:00",
-            "ran_well": {
-              "run_id": "01K00000000000000000000406",
-              "at": "2026-12-22T14:00:00.000+00:00"
-            },
+            "dry_run": false,
+            "ran_well": "2026-12-22 12:00:00",
+            "ran_well_at": "2026-12-22T14:00:00.000+00:00",
+            "ran_well_run": "01K00000000000000000000406",
             "older": false
           }
         ],
@@ -28886,6 +28889,7 @@
               "error_code": "SCOPE_NOT_FOUND",
               "error": "no scope 'old'",
               "ended_at": "2026-12-22T14:00:07.000+00:00",
+              "dry_run": false,
               "ran_well": null
             },
             {
@@ -28905,10 +28909,10 @@
               "error_code": "SCOPE_NOT_FOUND",
               "error": "no scope 'raw'",
               "ended_at": "2026-12-22T14:00:07.000+00:00",
-              "ran_well": {
-                "run_id": "01K00000000000000000000430",
-                "at": "2026-12-22T14:00:00.000+00:00"
-              }
+              "dry_run": false,
+              "ran_well": "2026-12-22 12:00:00",
+              "ran_well_at": "2026-12-22T14:00:00.000+00:00",
+              "ran_well_run": "01K00000000000000000000430"
             }
           ],
           "total": 2,
@@ -29736,6 +29740,7 @@
               "error_code": "SCOPE_NOT_FOUND",
               "error": "no scope 'old'",
               "ended_at": "2026-12-22T14:00:07.000+00:00",
+              "dry_run": false,
               "ran_well": null
             },
             {
@@ -29755,10 +29760,10 @@
               "error_code": "SCOPE_NOT_FOUND",
               "error": "no scope 'raw'",
               "ended_at": "2026-12-22T14:00:07.000+00:00",
-              "ran_well": {
-                "run_id": "01K00000000000000000000430",
-                "at": "2026-12-22T14:00:00.000+00:00"
-              }
+              "dry_run": false,
+              "ran_well": "2026-12-22 12:00:00",
+              "ran_well_at": "2026-12-22T14:00:00.000+00:00",
+              "ran_well_run": "01K00000000000000000000430"
             }
           ],
           "total": 2,
