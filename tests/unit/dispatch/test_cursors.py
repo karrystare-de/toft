@@ -7,6 +7,7 @@ from __future__ import annotations
 import threading
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import AbstractContextManager
 
 import pyarrow as pa
 import pytest
@@ -50,7 +51,9 @@ class Here:
     """Cursors, with a history, calls in progress and an executor: it is that itself, and serves
     each of its cursors two batches too. `as_it_closes`: what any source does as it is closed."""
 
-    def __init__(self, *, in_runtime: bool = False) -> None:
+    def __init__(
+        self, *, in_runtime: bool = False, lock: AbstractContextManager[object] | None = None
+    ) -> None:
         self.store = RecordingStore()
         self.as_it_closes: Callable[[], object] = lambda: None
         self.interrupted = threading.Event()
@@ -67,6 +70,7 @@ class Here:
             frames=self.frames,
             executor=lambda: self,
             interrupted=self.interrupted,
+            lock=lock or Lock(),
             in_runtime=in_runtime,
         )
 
@@ -219,6 +223,65 @@ def test_what_a_stopped_close_left_open_main_lets_go_of_and_the_executor_its_own
     here.cursors.abandon_all()
     assert here.shut_down == {"C"}
     assert not here.cursors.has("C") and not here.cursors.has("D")
+
+
+def test_a_batch_that_is_stopped_after_another_thread_closed_it_ends_no_run_again(here):
+    """`interrupt` ends the step that waits: the run has its end by then."""
+    asked, closed = threading.Event(), threading.Event()
+
+    def next_batch(cursor_id: str, size: int | None) -> Outcome:
+        asked.set()
+        assert closed.wait(60)
+        raise KeyboardInterrupt
+
+    here.next_batch = next_batch
+    here.open("C", "executor")
+    with ThreadPoolExecutor(1) as pool:
+        batch = pool.submit(here.cursors.next, "C", None)
+        assert asked.wait(60)
+        here.cursors.close("C")
+        closed.set()
+        with pytest.raises(KeyboardInterrupt):
+            batch.result(60)
+    assert here.store.events == [("finished", "C", Status.SUCCESS)]
+
+
+# -- its lock ------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("holder", HOLDERS)
+def test_a_release_waits_for_nobody_and_only_queues(holder):
+    """The garbage collector makes it, in the middle of anything and on any thread."""
+    lock = threading.RLock()
+    here = Here(lock=lock)
+    here.open("C", holder)
+    with ThreadPoolExecutor(1) as pool, lock:  # the lock is let go of first, whatever comes
+        pool.submit(here.cursors.release, "C").result(30)
+    assert here.cursors.has("C") and here.store.events == []
+    here.cursors.close_released()
+    assert not here.cursors.has("C")
+
+
+@pytest.mark.parametrize("asks", ["has", "close", "next"])
+def test_a_thread_that_looks_for_one_may_ask_again_meanwhile(asks):
+    """Python runs code of its own accord in the middle of a look, a `__del__` or the answer to a
+    signal, and that may use the same session."""
+    here, heard = Here(lock=threading.RLock()), []
+
+    class Asked(str):
+        """An id that asks for another one when a table looks it up, so while the lock is held."""
+
+        def __hash__(self) -> int:
+            heard.append(here.cursors.has("D"))
+            return super().__hash__()
+
+    here.open("D", "executor")
+    ask = {"has": here.cursors.has, "close": here.cursors.close}.get(asks)
+    given = (Asked("C"),) if ask else (Asked("C"), None)
+    thread = threading.Thread(target=ask or here.cursors.next, args=given, daemon=True)
+    thread.start()
+    thread.join(30)
+    assert not thread.is_alive() and heard and all(heard)
 
 
 def test_in_a_runtime_a_cursor_is_its_ticket_s_call_which_the_ticket_closes():

@@ -7,6 +7,7 @@ import dataclasses
 import gc
 import json
 import os
+import signal
 import subprocess
 import sys
 import threading
@@ -24,7 +25,15 @@ from toft.contracts import Status
 from toft.core.errors import HandlerError
 from toft.core.params import Params
 from toft.core.tenant import toft_home
-from toft.dispatch import FetchConfig, FetchHandler, HandlerContext, ModuleSpec, Planner
+from toft.dispatch import (
+    FetchConfig,
+    FetchHandler,
+    Handler,
+    HandlerContext,
+    ModuleSpec,
+    Outcome,
+    Planner,
+)
 from toft.session import Session, TenantCommands
 from toft.testing import inline_session
 
@@ -297,6 +306,43 @@ def test_changing_the_environment_closes_the_cursors_its_old_handlers_held(s, st
         cur.fetch_many()
     assert e.value.code == "CURSOR_NOT_FOUND"
     cur.close()  # nothing left to close
+
+
+def test_ctrl_c_stops_what_closes_an_environment_that_a_batch_was_the_last_to_use():
+    """Its handlers and its workers may take long to let go."""
+    heard: list[str] = []
+
+    class Left(Tally):
+        """Its session leaves the environment as the second batch is read."""
+
+        module = "left"
+        runs_in = "main"
+
+        def batches(self, params, context):
+            yield from super().batches(params, context)
+            s.use(environment="dev")
+
+    class Slow(Handler):
+        name = "left.slow"
+        module = "left"
+        safety_tier = "S0"
+
+        def on_handle(self, request):
+            return Outcome()
+
+        def on_shutdown(self) -> None:
+            if not heard:
+                heard.append("begins")
+                signal.raise_signal(signal.SIGINT)
+                heard.append("goes on")
+
+    left = ModuleSpec("left", FetchConfig, (*Left.verbs(), Slow))
+    with inline_session(modules=(left,)) as s:
+        s.dispatch("left.slow").raise_for_error()
+        cur = s.left.fetch_many(n=2, size=1)
+        with pytest.raises(KeyboardInterrupt):
+            cur.fetch_many()
+    assert heard == ["begins"]
 
 
 def test_a_cursor_released_and_closed_meanwhile_finishes_its_run_once(s, stored_runs):

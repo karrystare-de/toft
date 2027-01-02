@@ -846,6 +846,7 @@ class Session(_Facades):
         configs = (self._configs.get(spec.name) or spec.config_cls() for spec in self._specs)
         return min(getattr(config, "cursor_idle_s", math.inf) for config in configs)
 
+    @finishes  # a press between the count and its end would keep what the session leaves open
     def close_released(self) -> None:
         """Do now what the session's next call does first: close the cursors that were dropped,
         and give back what released values and batches hold on disk (a batch's file)."""
@@ -853,7 +854,7 @@ class Session(_Facades):
             used = self._begun(self._own if self._reader is None else self._reader)
         try:
             for dispatcher in used:
-                dispatcher.close_released()
+                interruptible(dispatcher.close_released)()
         finally:
             self._ended(used)
 
@@ -866,6 +867,7 @@ class Session(_Facades):
             if dispatcher is not None:
                 dispatcher.interrupt()
 
+    @finishes  # as `close_released`
     def _cursor_step(
         self, cursor_id: str, step: Callable[[Dispatcher], ExecutionResult]
     ) -> ExecutionResult:
@@ -878,7 +880,7 @@ class Session(_Facades):
             dispatcher = reader if held and reader is not None else self._own
             used = self._begun(dispatcher)
         try:
-            return step(dispatcher)
+            return interruptible(step)(dispatcher)
         finally:
             self._ended(used)
 
@@ -910,7 +912,7 @@ class Session(_Facades):
                 if dispatcher not in self._retired:
                     return
                 sweep = self._retired.pop(dispatcher)
-            self._end(dispatcher, sweep=sweep)
+            interruptible(self._end)(dispatcher, sweep=sweep)  # it may take long: a press stops it
         finally:
             if others:
                 self._ended(tuple(others))

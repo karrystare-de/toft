@@ -10,6 +10,7 @@ import threading
 import time
 from collections import OrderedDict
 from collections.abc import Callable, Iterator, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 
 from toft.contracts import ExecutionResult, Issue, Status
@@ -49,7 +50,9 @@ class Cursors:
     Who serves a cursor nobody else has to know: main, for a source that runs in it
     (`HeldCursor`), or the executor, which `executor` gives once there is one. `history` and
     `frames`: the Dispatcher's own. `interrupted`: set from any thread, it ends the step that
-    waits, and each later one (`Dispatcher.interrupt`)."""
+    waits, and each later one (`Dispatcher.interrupt`). `lock`: the Dispatcher's own RLock
+    (`Registry` says why it is the one). Each look at a table here takes it, and nothing more is
+    done with it held; `release` takes none."""
 
     def __init__(
         self,
@@ -58,6 +61,7 @@ class Cursors:
         frames: Frames,
         executor: Callable[[], Executor | None],
         interrupted: threading.Event,
+        lock: AbstractContextManager[object],
         in_runtime: bool,
     ) -> None:
         self._history = history
@@ -68,7 +72,7 @@ class Cursors:
         self._open: dict[str, _CursorRun] = {}
         # one that main holds, from its opening call until its run keeps it (`keep_if_open`)
         self._opening: dict[str, HeldCursor] = {}
-        self._lock = threading.Lock()
+        self._lock = lock
         # dropped by their owner, closed at the next safe point (a finalizer only queues),
         # each with why it ended when its executor gave a reason (the idle watch)
         self._released: queue.SimpleQueue[tuple[str, Issue | None]] = queue.SimpleQueue()
@@ -285,6 +289,7 @@ class Cursors:
         close has taken the cursor out of the open ones already, so no second close
         finishes its run; Ctrl-C leaves it cancelled, its effects dropped."""
         frame = cursor.frame
+        taken = close  # out of the open ones, by this step: then this one ends the run
         try:
             with self._frames.running(cursor.module, frame), caught(frame):
                 outcome = self._executor_step(cursor_id, cursor, size, close=close)
@@ -292,14 +297,14 @@ class Cursors:
             if outcome.cursor is not None and not close:  # a batch: the cursor stays open
                 return result
             # the batch closed it; a close that took it meanwhile finishes it
-            if not close and self._take(cursor_id) is None:
-                return result
-            if not cursor.recorded:
+            taken = taken or self._take(cursor_id) is not None
+            if not taken or not cursor.recorded:
                 return result
             note = frame.write_end(self._history, result)
         except BaseException as exc:  # Ctrl-C, SIGTERM: the executor abandoned the cursor
-            self._take(cursor_id)
-            frame.write_cancelled(self._history, cursor_id, exc, recorded=cursor.recorded)
+            taken = taken or self._take(cursor_id) is not None
+            recorded = taken and cursor.recorded
+            frame.write_cancelled(self._history, cursor_id, exc, recorded=recorded)
             if cursor.held is not None:  # the press may have come before the step began
                 interruptible(cursor.held.abandon)()
             raise

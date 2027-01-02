@@ -1,6 +1,6 @@
 """A Dispatcher and its registry (`_registry.py`; `test_registry.py` has that one by itself): the
-one lock they share, as its calls in progress do too (`_frames.py`), and what the Dispatcher says
-before it asks."""
+one lock they share, as its calls in progress (`_frames.py`) and its open cursors (`_cursors.py`) do
+too, and what the Dispatcher says before it asks."""
 
 from __future__ import annotations
 
@@ -30,6 +30,7 @@ ASKS: dict[str, Callable[[Dispatcher, HandlerContext], object]] = {
     "executor_module": lambda d, c: d.executor_module(),
     "handler_for": lambda d, c: d.handler_for("a.start"),
     "mark_secret": lambda d, c: d.mark_secret(c, "met"),
+    "has_cursor": lambda d, c: d.has_cursor("C"),
 }
 
 

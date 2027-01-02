@@ -247,6 +247,7 @@ class Dispatcher:
             frames=self._frames,
             executor=lambda: getattr(here(), "_executor", None),
             interrupted=self.interrupted,
+            lock=self._lock,
             in_runtime=self._rules.in_runtime,
         )
         self._closed = False
