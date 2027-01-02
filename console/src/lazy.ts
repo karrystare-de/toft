@@ -32,7 +32,7 @@ export function lazily(load: () => Promise<Component>, part?: string): Component
           const failure = await notLoaded(what, error, { code: 'PAGE_NOT_LOADED', hint: 'Try again. If it stays so, look at the terminal toft console runs in.' })
           if (left) return
           says.value = `Not loaded: ${what}. Why stands above.`
-          failing.set(me, { now, failure })
+          failing.set(me, { now, failure, on: null })
         } finally {
           clearTimeout(soon)
         }

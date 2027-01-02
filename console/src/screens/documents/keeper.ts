@@ -390,7 +390,10 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
     }
     failing.delete(me)
     const isUnkept = state.apart ? isChanged() && text() !== aside : state.phase === 'failing'
-    if (left && isUnkept && state.failure) failing.set(me, { failure: new Failure(named(state.failure, 'does not have what was typed last')), now: me.again })
+    if (left && isUnkept && state.failure) {
+      const on = awayFrom(level, 'a document does not have what was typed last.', whyIn(level))
+      failing.set(me, { failure: new Failure(named(state.failure, 'does not have what was typed last')), on, now: me.again })
+    }
     if (state.apart) {
       state.phase = 'apart'
       if (!isUnkept) {
@@ -431,7 +434,7 @@ export function keepText({ level, document: first, versionAfter }: Keeping): Kee
     Object.assign(state, { phase: 'kept', failure: null, stuck: false, apart: null })
   }
   const named = (failure: Failure | null, what: string): Issue =>
-    ({ code: failure?.code ?? '', message: `“${about.title}” ${what}: ${failure?.message}`, hint: failure?.hint })
+    ({ code: failure?.code ?? '', message: `“${about.title}” ${what}: ${failure?.message}`, hint: failure?.hint, level })
 
   const me: Keeper = {
     writer, state, level, text,

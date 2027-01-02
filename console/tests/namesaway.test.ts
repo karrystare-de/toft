@@ -1,11 +1,12 @@
 // What a notice says while another level, or Global, is open: whose it is, what kind of thing happened and whether
 // something is left to do. What a level calls its things is said in that level alone, and so is why something in it
 // was not done, as the server's words may say a name too (`on` in notices.ts).
+import { EditorView } from '@codemirror/view'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { forgetGiven } from '../src/screens/queries/given'
 import { forgetKeepers } from '../src/screens/queries/keeper'
 import { REAL, setOf, taskOf, VAULT } from './answers'
-import { type Answers, type Asked, carrying, close, hand, later, open, refused, type ShownPage } from './page'
+import { type Answers, type Asked, carrying, close, hand, later, open, refused, settled, type ShownPage, undoneBy } from './page'
 
 afterEach(() => {
   forgetKeepers()
@@ -65,11 +66,11 @@ const onLibrary = (more: Answers) => open('/l/acme/library', {
 })
 
 const typed = { of: REAL.queries.query.orders.query.id, edit: 3, sql: 'SELECT mine', typed_at: '2026-12-22T15:00:00Z' }
-const onQuery = () => {
+const onQuery = (more: Answers = {}) => {
   let now = { ...REAL.queries.typed.none.typed, ...typed }
   held.come.push(() => { now = { ...now, sql: 'SELECT theirs', edit: 7 } })
   return open('/l/acme/queries/orders', {
-    [`${AT}/query/orders`]: () => ({ ...REAL.queries.query.orders, typed: now }), [`${AT}/queries/${typed.of}/typed`]: () => ({ typed: now }), [`POST ${AT}/queries/binds`]: { binds: [] },
+    [`${AT}/query/orders`]: () => ({ ...REAL.queries.query.orders, typed: now }), [`${AT}/queries/${typed.of}/typed`]: () => ({ typed: now }), [`POST ${AT}/queries/binds`]: { binds: [] }, ...more,
   })
 }
 
@@ -194,5 +195,71 @@ describe.each(PLACES)('a notice of $what', ({ shows, does, own, away, names, isL
     namesNothing(page)
     await page.press('Alt+2')
     for (const part of own) expect(said(page)).toContain(part)
+  })
+})
+
+// -- what can be pressed in it ------------------------------------------------------------------
+describe.each(ELSEWHERE)('pressed in a notice while %s is open', (_, keys) => {
+  it('what it offers goes to its own level', async () => {
+    const page = await onVault({ [TESTED]: later_(REAL.vault.tested['lost-file']) })
+    await test('lost-file')(page)
+    await comes()
+    await page.press(keys)
+    await page.click(buttonIn(page, '.notice', 'Open the run'))
+    expect(window.location.pathname).toBe(`/l/acme/runs/${REAL.vault.tested['lost-file'].run_id}`)
+  })
+  it('its Undo takes back what was changed in its own level', async () => {
+    const undone = vi.fn(() => ({}))
+    const page = await onTask({ [SET]: later_({ ...setOf('done'), ...undoneBy(undone) }) })
+    await toDone(page)
+    await comes()
+    await page.press(keys)
+    expect(all(page)).not.toContain('bank')
+    await page.click(buttonIn(page, '.notice', 'Undo'))
+    expect(undone).toHaveBeenCalledOnce()
+    expect(page.asked.filter(({ path }) => path.endsWith('/undo')).map(({ path }) => path.startsWith(`${AT}/changes/`))).toEqual([true])
+    expect([said(page).includes('Undone in acme'), all(page).includes('bank')]).toEqual([true, false])
+  })
+})
+
+// -- what the shell says above every page -------------------------------------------------------
+describe('what was typed and is not kept, above the page of', () => {
+  const BUSY = refused(503, 'LEVEL_BUSY', 'something else writes “orders”', 'Close “orders” there.')
+  const sql = (page: ShownPage) => vi.waitFor(async () => {
+    await settled()
+    const found = EditorView.findFromDOM(page.the('.sql', '').shadowRoot?.querySelector('.cm-content') as HTMLElement)
+    if (!found) throw new Error('no editor')
+    return found
+  }, { timeout: 5000 })
+  /** Its page is left before it is kept, for that of the level that `keys` open. */
+  async function typedAndLeft(keys: string): Promise<ShownPage> {
+    const page = await onQuery({ [`POST ${AT}/queries/${typed.of}/draft`]: BUSY })
+    const editor = await sql(page)
+    editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: 'SELECT 1 FROM orders' }, userEvent: 'input.type' })
+    await later(2000)
+    await page.press(keys)
+    return page
+  }
+  const above = (page: ShownPage) => page.all('.not-answered').map(plain).join()
+
+  it('its own level, says of what it was and why', async () => {
+    const page = await typedAndLeft('Alt+2')
+    for (const part of ['what you typed for orders is not kept: something else writes “orders”', 'Close “orders” there.', 'What you typed for orders is on this page only.']) expect(above(page)).toContain(part)
+  })
+  it.each(ELSEWHERE)('%s, names nothing, and can still be copied and let go', async (_, keys) => {
+    copies()
+    const page = await typedAndLeft(keys)
+    for (const part of ['In acme: what was typed is not kept.', 'A page of acme says why here.', 'What you typed in acme is on this page only.']) expect(above(page)).toContain(part)
+    expect(above(page)).not.toContain('orders')
+    await page.click(buttonIn(page, '.not-answered', 'Copy it'))
+    await comes()
+    expect(copied).toEqual(['SELECT 1 FROM orders'])
+    expect(said(page)).toBe('In acme: what was typed was copied.')
+    await page.click(buttonIn(page, '.not-answered', 'Let it go'))
+    expect([above(page), all(page).includes('orders')]).toEqual(['', false])
+    await page.press('Alt+Z')
+    expect(above(page)).toContain('What you typed in acme is on this page only.')
+    await page.press('Alt+2') // its own page, where it was left
+    expect([above(page), (await sql(page)).state.doc.toString()]).toEqual(['', 'SELECT 1 FROM orders'])
   })
 })
