@@ -73,7 +73,7 @@ export const pick = ({ size, system }: { size?: Size; system?: System }): void =
   keep(...EVERYWHERE, { ...(size && { 'zip-size': size }), ...(system && { 'zip-system': system }) })
 /** That of `kit`, as the last one was. */
 export const asLast = (kit: string): Which => ({ kit, size: picked.value.size, system: picked.value.size === 'slim' ? null : picked.value.system })
-export const isSame = (one: Which, other: Which): boolean => one.kit === other.kit && one.size === other.size && one.system === other.system
+const isSame = (one: Which, other: Which): boolean => one.kit === other.kit && one.size === other.size && one.system === other.system
 
 // -- what there is in a level ---------------------------------------------------------------------
 
