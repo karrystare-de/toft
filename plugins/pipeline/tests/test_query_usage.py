@@ -47,7 +47,7 @@ def test_a_run_in_a_pipeline_is_a_run_of_the_query_beside_its_own(jobs, local):
     one = line(jobs)
     assert (one["runs_30d"], one["last_run"], one["last_from"]) == (2, last.run_id, "p")
     assert (one["last_status"], one["last_rows"]) == ("success", len(EU))
-    assert one["profile"] == "local"
+    assert one["runs_on"] == "local"
     told = everywhere(jobs)
     assert [(r["opened_by"], r["opener"]) for r in told["runs"]] == [
         ("pipeline", "p"), ("script", None),
