@@ -14,6 +14,7 @@ from toft.core.errors import HandlerError
 from toft.core.names import TENANT_NAME_RULE
 from toft.session import current_session
 
+from ..pressing import pressed, pressed_at_each_step
 from .conftest import SHUT_DOWN
 
 
@@ -154,6 +155,25 @@ def test_use_changes_the_environment_at_any_time(home):
     listed = s.sessions.list()
     assert [(r["token"], r["environment"]) for r in listed] == [(s.token, "prod")]
     assert s.personal.probe.look()["environment"] == "prod"
+
+
+@pytest.mark.parametrize("again", [False, True])
+@pytest.mark.parametrize(
+    "step",
+    [lambda s: s.next_batch("C"), lambda s: s.close_cursor("C"), lambda s: s.close_released()],
+    ids=["next_batch", "close_cursor", "close_released"],
+)
+def test_a_press_at_any_step_of_a_cursor_keeps_no_handler_of_an_environment_it_left(
+    home, step, again
+):
+    """The step is over, though a press stopped it: what it used closes as the session leaves it."""
+    s = toft.init()
+    for got in pressed_at_each_step(pressed(lambda: step(s)), again=again):
+        s.probe.look()
+        s.personal.probe.look()
+        SHUT_DOWN.clear()
+        s.use(environment="two" if s.context.environment == "one" else "one")
+        assert SHUT_DOWN == ["probe.look"] * 2, got.pressed[:3]
 
 
 @pytest.mark.parametrize("bad", ["Prod", "prod env", "con", "", "a" * 101, "pr.od"])
