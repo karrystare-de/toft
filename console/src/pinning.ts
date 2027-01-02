@@ -2,11 +2,11 @@
 // them". Each is a run with an Undo (`artifacts.views`), and its notice says the key that opens the pin.
 import { computed, inject, shallowReactive, shallowRef } from 'vue'
 import { type Router, useRoute } from 'vue-router'
-import type { Failure } from './api'
+import { Failure } from './api'
 import { useChanges } from './changes'
 import { labelOf, notActive, pageIn } from './levels'
 import { lookingFor } from './looking'
-import { type Notice, show, tell, type Words } from './notices'
+import { awayFrom, show, tell, tellFailure, whyIn } from './notices'
 import { type Kept, lookAgain, type Pin, usePages } from './pages'
 import { bodyOf, BY_DIGIT, calledIn, keyOf, pinOf } from './quicks'
 import { type Page, pageAt } from './recent'
@@ -22,18 +22,22 @@ const isKept = (of: Of): of is Kept => 'type' in of
 /** The filtered list whose pin is being named (`shell/PinName.vue`). */
 export const naming = shallowRef<{ level: string; page: string } | null>(null)
 /** What a page is kept as, by its level and its own address, where a filter in that names what is gone: the level
- * keeps the page without it (`toft/artifacts/addresses.py`), and only its answer says so. */
+ * keeps the page without it (`toft/artifacts/addresses.py`), and only its answer says so. What is gone may be back. */
 const keptAs = shallowReactive(new Map<string, string>())
 const atOf = ({ level, page }: Pick<Page, 'level' | 'page'>): string => keptAs.get(`${level} ${page}`) ?? page
-/** Say something of the pins of `level`: over another one it says which. */
-const say = (level: string, words: Words, more: Omit<Notice, 'text' | 'on'> = {}): void =>
-  show({ ...words, ...more, on: (here) => (here === level ? words : { ...words, text: `In ${visible(labelOf(level))}: ${words.text}` }) })
-/** A refusal that says what to do here, where the server's own says it for a terminal. */
+/** `as`: what the level said last that it keeps `page` as. */
+function hearAs(level: string, page: string, as: string): void {
+  if (as === page) keptAs.delete(`${level} ${page}`)
+  else keptAs.set(`${level} ${page}`, as)
+}
+/** A refusal that says what to do here, where the server's own says it for a terminal. Over another level it says
+ * of which one it is. */
 const refusedIn = (level: string) => (failure: Failure): void => {
-  if (failure.code === 'PINS_FULL') say(level, { text: 'Twelve are pinned, and more is no shortcut.', hint: 'Take one off first.' }, { failed: true })
+  const say = (text: string, hint?: string) => ({ text, hint, on: awayFrom(level, text, hint) })
+  if (failure.code === 'PINS_FULL') show({ ...say('Twelve are pinned, and more is no shortcut.', 'Take one off first.'), failed: true })
   // it was taken off elsewhere meanwhile, as somebody wanted here too: that is no failure to them
-  else if (failure.code === 'VIEW_NOT_FOUND') say(level, { text: 'Nothing changed: it was so already.' })
-  else say(level, { text: failure.message, hint: failure.hint }, { failed: true })
+  else if (failure.code === 'VIEW_NOT_FOUND') show(say('Nothing changed: it was so already.'))
+  else tellFailure(failure, undefined, awayFrom(level, 'a pin was not changed.', whyIn(level))) // it may say a name
 }
 
 /** What can be done with the pins of `level`. Each takes the level as it is begun, and hands it on: to its question,
@@ -52,7 +56,7 @@ export function usePinning(level: () => string | null) {
     if (cannot(its)) return false
     const body = !isKept(one) ? one : { ...bodyOf(one), ...(one.id === null ? { title: one.name } : {}) }
     return changeOf<Made>(isKept(one) ? keyOf(one) : one.page, ['pages', 'pin'], body, ({ name, place, page = '' }) => {
-      if (page && one.page && page !== one.page) keptAs.set(`${its} ${one.page}`, page)
+      if (page && one.page) hearAs(its, one.page, page)
       const where = place && place <= BY_DIGIT ? `: G ${place} opens it` : ''
       return {
         text: `Pinned as “${visible(name)}”${where}.`,
@@ -71,13 +75,14 @@ export function usePinning(level: () => string | null) {
   }
   /** `name`: '' has it called by its page and its filter again. */
   const rename = (page: string, name: string, refused: (failure: Failure) => void): Promise<boolean> =>
-    inTurn<Made>(['pages', 'rename'], { page, name }, (made) => `The pin is called “${visible(made.name)}” ${name ? 'now' : 'again'}.`, refused)
+    inTurn<Made>(['pages', 'rename'], { page, name }, (made) => `The pin is called “${visible(made.name)}” ${name ? 'now' : 'again'}.`,
+      (failure) => refused(failure.code === 'VIEW_NOT_FOUND' ? new Failure({ ...failure, message: 'this list is pinned no more', hint: 'Close this and pin the list again to give it a name.' }) : failure))
   /** Open the pin of what is gone for good: it says so, goes, and leads to the search. */
   function openGone(one: Pin, router: Router): void {
     const [called, its] = [calledIn(one), begin()]
     const text = `“${called}” is gone: it is in no list and not in the trash.`
     const act = { label: 'Look for it', run: () => router.push(lookingFor(pageIn(its, 'search'), one.name.replace(/^personal:/, ''))) }
-    if (notActive(its)) tell(text, { act })
+    if (notActive(its)) tell(text, { act, on: awayFrom(its, 'a pin led to what is gone for good.') })
     else void changeOf<Made>(keyOf(one), ['pages', 'unpin'], bodyOf(one), () => ({ text, hint: 'Its pin was taken off.', act }), refusedIn(its))
   }
   /** Forget all that was opened: what is pinned stays. It asks nothing, as its Undo has all of it again. */

@@ -11,7 +11,7 @@ import { type Failure, failureOf } from './api'
 import { useInTurn } from './changes'
 import { butFor, copy, fieldsOf, isSame, type Kept, type Lost, type OnItsWay, type Open, placeOf, typedNow, type Unkept } from './keptforms'
 import { useGoOn } from './keys'
-import { notice, tell, tellNotDone } from './notices'
+import { awayFrom, type Notice, notice, tell, tellNotDone, whyIn } from './notices'
 
 // -- sent, and the next one ------------------------------------------------------------------------------
 
@@ -40,6 +40,8 @@ export const orWhy = (change: (refused: (why: Failure) => void) => Promise<boole
   return await change((failure) => { why = failure }) || (why ?? false)
 }
 interface Sending<Typed> {
+  /** The level it is of: what a notice says of it names things, and in another level it names none. */
+  level: string | null
   /** What is typed, to have it again. */
   typed: () => Typed
   /** Have the form empty for the next one. */
@@ -64,7 +66,7 @@ interface Sending<Typed> {
 const TEXT = 'input:not([type=checkbox], [type=radio], [type=file], [hidden]), textarea'
 
 /** How a form is sent (above). */
-export function useSending<Typed>({ typed, empty, since, back, stays, done, saved, typesOn, first }: Sending<Typed>) {
+export function useSending<Typed>({ level, typed, empty, since, back, stays, done, saved, typesOn, first }: Sending<Typed>) {
   const going = shallowRef<symbol | null>(null)
   const refused = shallowRef<Failure | null>(null)
   const inTurn = useInTurn()
@@ -152,8 +154,9 @@ export function useSending<Typed>({ typed, empty, since, back, stays, done, save
     } else if (came === true) saved?.(sent)
     else {
       const where = told.where = back(sent, why)
-      const again = where === 'kept' ? KEPT : ''
-      if (why && where !== 'here') tellNotDone({ ...why, message: why.message, hint: [why.hint, again].filter(Boolean).join(' ') }, what, did, not)
+      const withKept = (hint: string | null) => [hint, where === 'kept' ? KEPT : ''].filter(Boolean).join(' ')
+      const away = awayFrom(level, why?.unsure ? 'what you sent may be done or not.' : 'what you sent was not done.', withKept(whyIn(level)))
+      if (why && where !== 'here') tellNotDone({ ...why, message: why.message, hint: withKept(why.hint) }, what, did, not, undefined, away)
     }
     return false
   }
@@ -310,6 +313,10 @@ export function useForm<T extends object>({ level, form, of, name, begins, unkep
     const before = how === 'gone' && lacks.value?.how === 'gone' ? lacks.value.what : []
     return { how, what: [...new Set([...before, ...typed.map(whyNot)])] }
   }
+  /** Say what comes of what is typed, by what it is for, which is said in no other level. */
+  function sayOf(typed: 'you typed' | 'you typed hidden', end: string, act?: Notice['act']): void {
+    tell(`What ${typed} for ${name} ${end}`, { act, on: awayFrom(level, `what ${typed} ${end}`) })
+  }
   /** What is typed, as it may be kept: nothing else makes what goes out of the form, so nothing that is typed
    * hidden does, on either side. Null: nothing else is typed. */
   function bare(): Kept<T> | null {
@@ -320,7 +327,8 @@ export function useForm<T extends object>({ level, form, of, name, begins, unkep
   function leaves(): Kept<T> | null {
     if (!isTyped.value || isOver || isOnItsWay()) return null
     const one = bare()
-    if (!one) tell(lost()?.what.includes('history') ? `What you typed for ${name} is not kept: run history does not keep it.` : `What you typed hidden for ${name} is not kept.`)
+    if (!one && lost()?.what.includes('history')) sayOf('you typed', 'is not kept: run history does not keep it.')
+    else if (!one) sayOf('you typed hidden', 'is not kept.')
     return one
   }
   /** Have the form say `one`, or what it begins with. */
@@ -350,6 +358,7 @@ export function useForm<T extends object>({ level, form, of, name, begins, unkep
 
   let isOver = false // what it shows was sent and done, and its store has it still
   const sending = useSending<OnItsWay<T>>({
+    level,
     typed() {
       sent = copy(now)
       return { id, one: bare(), there: without(begins(), hidden()) }
@@ -439,7 +448,7 @@ export function useForm<T extends object>({ level, form, of, name, begins, unkep
     if (!one || store?.isDraft) return
     if (!store) place.leave(one)
     const act = { label: 'Discard', run: () => { if (store) store.drop(); else place.drop(one.id) } }
-    if (!notice.value?.failed) tell(`What you typed for ${name} is kept${butFor(one.lost?.how === 'gone' ? one.lost.what : [])}, and not saved. Open it again to go on.`, { act })
+    if (!notice.value?.failed) sayOf('you typed', `is kept${butFor(one.lost?.how === 'gone' ? one.lost.what : [])}, and not saved. Open it again to go on.`, act)
   })
   return proxyRefs({ now, was, turn, isTyped, isBack, lacks, newer, settle, forget, forgetHidden, cameWith, letGo, meetsFirst, startOver, ...besides(place, leaves, put, sending.toEnd), ...sending })
 }
@@ -456,6 +465,7 @@ export function useDrafted<T extends object>({ level, form, text, type, typesOn,
   const isTypedOn = () => !!typesOn && !!text() && !isSame(text(), sent)
   const kept = (its: T): Kept<T> => ({ id, now: copy(its), was: {}, why: sending.refused.value, lost: null })
   const sending = useSending<Kept<T> | null>({
+    level,
     typed() {
       sent = copy(text())
       return sent && kept(sent)

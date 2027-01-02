@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { post } from '../src/api'
 import { changed } from '../src/notices'
 import { takenBack, type Told } from '../src/undos'
-import { type Answers, type Asked, close, later, open as opened, refused, settled, type ShownPage, undoneBy } from './page'
+import { type Answers, type Asked, close, later, level as aLevel, open as opened, refused, settled, type ShownPage, START, undoneBy } from './page'
 import { kept, Level } from './pinned'
 
 afterEach(close)
@@ -121,6 +121,72 @@ it('a refusal that comes once another level is open says which it is of', async 
   expect(notice(page)).toContain('In acme: Twelve are pinned, and more is no shortcut. Take one off first.')
   await page.press(ACME)
   expect(notice(page)).toMatch(/^Twelve are pinned/)
+})
+
+/** What one level calls its pins is said in no other, and not in Global, which has nothing that is in a level. */
+describe.each([['another level', BOREALIS], ['Global', 'Alt+0']])('with %s open, no notice says a name of', (_where, elsewhere) => {
+  const NAME = 'Merger with Northwind'
+  const line = (page: ShownPage, called: string) => page.all('nav .quick-line[data-list=Pinned] a.nav').find((one) => plain(one).includes(called)) as HTMLElement
+  const others = () => new Level({ name: 'borealis' })
+
+  it('the pin that was picked up: that notice ends as the pin is in the air no more', async () => {
+    const page = await show([new Level({ pins: [kept('document:DOC1', NAME), kept('tools', 'Tools')] }), others()], {}, { at: '/l/acme/queries' })
+    line(page, NAME).focus()
+    await page.press(' ')
+    expect(notice(page)).toContain(`“${NAME}” is picked up.`)
+    await page.press(elsewhere)
+    expect([location.pathname.startsWith('/l/acme'), notice(page)]).toEqual([false, ''])
+  })
+  it('the pin of what is gone for good, in a level that is archived, and looks for it there', async () => {
+    const acme = new Level({ pins: [kept('document:DOC1', NAME, { gone: true, status: 'missing' })] })
+    const levels = START.levels.map((one) => (one.name === 'acme' ? aLevel('acme', one.number ?? 1, null, { status: 'archived' }) : one))
+    const page = await show([acme, others()], { '/api/start': { ...START, levels } }, { at: '/l/acme/queries' })
+    await page.click(line(page, NAME))
+    expect(notice(page)).toContain(`“${NAME}” is gone: it is in no list and not in the trash.`)
+    await page.press(elsewhere)
+    expect(notice(page)).toMatch(/^In acme: a pin led to what is gone for good\. ?Look for it/)
+    expect(notice(page)).not.toContain(NAME)
+    await page.press('Alt+D')
+    expect(location.pathname).toBe('/l/acme/search')
+  })
+  it('the pin of what is gone for good, where it is taken off, and looks for it there', async () => {
+    const page = await show([new Level({ pins: [kept('document:DOC1', NAME, { gone: true, status: 'missing' })] }), others()], {}, { at: '/l/acme/queries' })
+    await page.click(line(page, NAME))
+    await page.press(elsewhere)
+    expect(notice(page)).toMatch(/^In acme: artifacts\.views, .*Look for it/)
+    await page.press('Alt+D')
+    expect(location.pathname).toBe('/l/acme/search')
+  })
+  it('what the level refused to pin, and why', async () => {
+    const acme = new Level()
+    let say: () => void = () => undefined
+    const page = await show([acme, others()], { [`POST ${acme.at}/pin`]: () => new Promise((done) => { say = () => done(refused(409, 'IN_TRASH', `“${NAME}” is in the trash`, 'Restore it first.')) }) })
+    await page.press('Alt+.')
+    await page.press(elsewhere)
+    say()
+    await settled()
+    expect(notice(page)).toMatch(/^In acme: a pin was not changed\. ?A page of acme says why here\./)
+    expect(notice(page)).not.toContain(NAME)
+    await page.press(ACME)
+    expect(notice(page)).toContain(`“${NAME}” is in the trash`)
+  })
+  it('a name that was typed for a pin and refused once its form was left', async () => {
+    const acme = new Level({ pins: [kept(FAILED, CALLED)] })
+    let say: () => void = () => undefined
+    const page = await show([acme, others()], { [`POST ${acme.at}/rename`]: () => new Promise((done) => { say = () => done(refused(503, 'CATALOG_BUSY', 'another process has it', 'Try again.')) }) }, { at: '/l/acme/queries' })
+    line(page, CALLED).focus()
+    await page.press('F2')
+    await page.fill('Name of this pin', NAME)
+    await page.press('Enter')
+    await page.press('Escape')
+    await page.press(elsewhere)
+    say()
+    await settled()
+    expect(notice(page)).toMatch(/^In acme: what you sent was not done\. ?A page of acme says why here\. What you typed is there when you open the form again\./)
+    expect(notice(page)).not.toContain(NAME)
+    await page.press(ACME)
+    expect(notice(page)).toContain(`“${NAME}” was not kept: another process has it`)
+  })
 })
 
 describe('what this page changes shows in the lists at once', () => {

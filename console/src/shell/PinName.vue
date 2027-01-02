@@ -20,7 +20,7 @@ const LONGEST = 60 // characters, as `artifacts.views` has it
 const { rename } = usePinning(() => props.level)
 const { pages } = usePages(() => props.level) // which may not be the one that is open
 const pin = computed(() => pages.value?.pins.find((one) => one.page === props.page))
-const title = computed(() => visible(pin.value?.title ?? ''))
+const title = computed<string>((was) => (pin.value ? visible(pin.value.title) : was ?? '')) // it may be taken off meanwhile
 const route = useRoute()
 /** Another level may be open by the time that the notice of the pin is answered. */
 const where = computed(() => (route.params.level === props.level ? '' : `In ${visible(labelOf(props.level))}: `))

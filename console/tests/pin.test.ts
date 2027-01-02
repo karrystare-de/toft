@@ -5,7 +5,7 @@ import { pageAt } from '../src/recent'
 import { newRouter } from '../src/router'
 import { addresses, SAMPLES } from './addresses'
 import { REAL } from './answers'
-import { type Answers, type Asked, close, later, level as aLevel, open as opened, openLate, refused, settled, START } from './page'
+import { type Answers, type Asked, close, goTo, later, level as aLevel, open as opened, openLate, refused, settled, START } from './page'
 import { kept, Level } from './pinned'
 
 afterEach(close)
@@ -94,11 +94,41 @@ describe('the pin beside a title', () => {
     expect(its.sent.at(-1)).toEqual(['rename', { page: 'artifacts?tags=new', name: 'New ones' }])
     expect(other.the('.pinned-as', '').textContent).toContain('New ones')
   })
+  it('of a list whose filter names what was gone is its own again once that is back', async () => {
+    const its = new Level()
+    let isGone = true
+    const said = (what: string) => (asked: Asked) => (its.answers[`POST ${its.at}/${what}`] as (asked: Asked) => object)(isGone && what === 'pin' ? { ...asked, body: { page: 'artifacts', title: 'Artifacts' } } : asked)
+    const page = await opened('/l/acme/artifacts?tags=old', { ...SAMPLES.artifacts?.answers, ...its.answers, [`POST ${its.at}/pin`]: said('pin') })
+    await later(5)
+    await page.press('Alt+.')
+    isGone = false
+    await later(1000)
+    await page.press('Alt+.')
+    expect([its.pins, says(page)]).toEqual([[], PIN])
+    await later(1000)
+    await page.press('Alt+.')
+    expect([its.pins.map((one) => one.page), says(page)]).toEqual([['artifacts?tags=old'], TAKE_OFF])
+    await later(1000)
+    await page.press('Alt+.')
+    expect([its.pins, says(page)]).toEqual([[], PIN])
+  })
+  it('of a list is what its own level keeps it as, and not what another one does', async () => {
+    const [its, other] = [new Level(), new Level({ name: 'borealis', pins: [kept('artifacts', 'Artifacts')] })]
+    const pin = ({ body, ...asked }: Asked) => (its.answers[`POST ${its.at}/pin`] as (asked: Asked) => object)({ ...asked, body: { ...(body as object), page: 'artifacts' } })
+    const ofOther = Object.fromEntries(Object.entries(SAMPLES.artifacts?.answers ?? {}).map(([at, said]) => [at.replace('/acme/', '/borealis/'), said]))
+    const page = await opened('/l/acme/artifacts?tags=old', { ...SAMPLES.artifacts?.answers, ...ofOther, ...its.answers, ...other.answers, [`POST ${its.at}/pin`]: pin }) // the tag is gone in this one alone
+    await later(5)
+    await page.press('Alt+.')
+    expect(says(page)).toBe(TAKE_OFF)
+    await goTo('/l/borealis/artifacts?tags=old')
+    await settled()
+    expect([location.pathname + location.search, says(page)]).toEqual(['/l/borealis/artifacts?tags=old', PIN])
+  })
   it('that was given a name says that name beside the title, and what it is a name for in the menu', async () => {
-    const its = new Level({ pins: [kept('runs?status=failed', 'Runs and jobs: Status failed', { own_name: 'Failed\u202e runs' }), kept('runs', 'Runs and jobs')] })
+    const its = new Level({ pins: [kept('runs?status=failed', 'Runs and jobs: Status\u202e failed', { own_name: 'Failed\u202e runs' }), kept('runs', 'Runs and jobs')] })
     const page = await show('runs?status=failed', its)
     expect(page.the('.title-line', '').textContent).toContain('pinned as Failed⟨202E⟩ runs')
-    expect(page.all('nav .quick-line a').slice(0, 2).map((one) => one.getAttribute('title'))).toEqual(['Runs and jobs: Status failed. G, then 1', 'page. G, then 2'])
+    expect(page.all('nav .quick-line a').slice(0, 2).map((one) => one.getAttribute('title'))).toEqual(['Runs and jobs: Status⟨202E⟩ failed. G, then 1', 'page. G, then 2'])
     await page.press('Alt+.')
     expect(page.all('.pinned-as')).toEqual([])
     close()
@@ -142,6 +172,46 @@ describe('the pin beside a title', () => {
     const its = new Level()
     const page = await show('documents/:id', its, { [`${ACME}/documents/${DOCUMENT}`]: { ...REAL.documents.document, id: DOCUMENT, status: 'trashed', restore_by: '2027-01-20' } })
     expect(why(page)).toEqual(['true', expect.stringContaining('It is in the trash: restore it first')])
+  })
+  it('is none of a file in the trash', async () => {
+    const sample = addresses.find(({ address }) => address.includes(TRASHED))
+    const its = new Level()
+    const page = await opened(sample?.address ?? '', { ...sample?.answers, ...its.answers })
+    await later(5)
+    expect(why(page)).toEqual(['true', expect.stringContaining('It is in the trash: restore it first')])
+    await page.press('Alt+.')
+    expect(its.sent).toEqual([])
+  })
+  it('says that a change of it is made while it is taken off, by whatever its address calls it', async () => {
+    const its = new Level({ pins: [kept(`document:${DOCUMENT}`, 'Notes')] })
+    let say: () => void = () => undefined
+    const page = await show('documents/:id', its, { [`POST ${its.at}/unpin`]: (asked: Asked) => new Promise((done) => { say = () => done((its.answers[`POST ${its.at}/unpin`] as (asked: Asked) => object)(asked)) }) })
+    await page.press('Alt+.')
+    expect(why(page)).toEqual(['true', expect.stringContaining('A change of it is being made')])
+    say()
+    await settled()
+    expect([its.pins, says(page)]).toEqual([[], PIN])
+  })
+  it('stands at once in the lists of the menu and of the Knowledge home that the thing is beside', async () => {
+    const its = new Level()
+    const { title } = REAL.documents.document
+    const page = await opened('/l/acme/knowledge', {
+      ...SAMPLES['documents/:id']?.answers, ...its.answers, [`${ACME}/artifacts/counts`]: { counts: [] }, [`${ACME}/documents/texts`]: { documents: [], more: false },
+      [`${ACME}/documents`]: { ...REAL.documents.list, documents: REAL.documents.list.documents.slice(0, 1).map((one) => ({ ...one, id: DOCUMENT, title })) },
+    })
+    await later(5)
+    const texts = (at: string) => page.all(at).map((one) => one.textContent?.trim())
+    const pinned = () => [texts('aside.activity h2:first-child + ul a'), texts('nav .quick-line[data-list=Pinned] .nav-label')]
+    page.the('main a', title).focus()
+    await page.press('Alt+Enter')
+    await settled()
+    const button = page.all('.beside-page .pin-it')[0] as HTMLElement
+    const label = () => button.getAttribute('aria-label')
+    expect([pinned(), label()]).toEqual([[[], []], PIN])
+    await page.click(button)
+    expect([pinned(), label()]).toEqual([[[title], [title]], TAKE_OFF])
+    await page.press('Alt+Z')
+    expect([pinned(), label()]).toEqual([[[], []], PIN])
   })
   it('says how it is now when it was pinned or taken off elsewhere meanwhile', async () => {
     const its = new Level()
