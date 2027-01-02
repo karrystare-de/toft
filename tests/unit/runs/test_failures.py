@@ -590,20 +590,19 @@ def test_many_failures_of_one_operation_that_ran_often_since_are_read_quickly(s,
 
 
 @pytest.mark.parametrize(
-    ("call", "mends"),
+    ("call", "mended"),
     [
-        (
-            lambda n, _: {"text": n},
-            True,
-        ),  # a script's loads, each another call, and each made again
+        (lambda n, _: {"text": n}, 2000),  # a script's loads, each another call, and made again
         # a job that runs each minute and names its file by the day: today's are not yesterday's
-        (lambda *_: {"to_name": "orders_{date}.csv"}, False),
+        (lambda *_: {"to_name": "orders_{date}.csv"}, 0),
         # a pipeline that was deleted and made anew under its name
-        (lambda _, status: {"name": "nightly", "id": status}, False),
+        (lambda _, status: {"name": "nightly", "id": status}, 0),
+        # a load whose dry run goes well again and again, which one of its dry runs did not
+        (lambda n, status: {"text": "a", "dry_run": status == "success" or n == 0}, 1),
     ],
 )
 def test_many_calls_that_failed_while_a_server_was_down_and_ran_well_since_are_told_quickly(
-    s, home, monkeypatch, call, mends
+    s, home, monkeypatch, call, mended
 ):
     """Which is whose is no matter of comparing each with each. Today asks for it again and
     again."""
@@ -620,7 +619,7 @@ def test_many_calls_that_failed_while_a_server_was_down_and_ran_well_since_are_t
                 values = tuple({**row, **its, **when}.values())
                 cat.execute(f"INSERT INTO runs ({columns}) VALUES ({marks})", values)
     report = failures(s, mended=False, limit=1)
-    assert (report["total"], report["mended"]) == ((1, 2000) if mends else (2001, 0))
+    assert (report["total"], report["mended"]) == (2001 - mended, mended)
     assert is_done_in(lambda: failures(s, mended=False, limit=1), 2)
 
 
