@@ -8,7 +8,7 @@
 
 **Design:** "What else holds" (`docs/superpowers/specs/2027-01-02-python-tryouts-design.md`)
 
-**Mockup:** https://claude.ai/artifact/SjZcnG6VfwBKUHa5vCd58t (private, the owner's), once 199 says that it is approved
+**Mockup:** https://claude.ai/artifact/SjZcnG6VfwBKUHa5vCd58t (private, the owner's), approved
 
 **Port from:** nothing: new in toft.
 

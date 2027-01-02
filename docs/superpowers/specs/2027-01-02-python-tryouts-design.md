@@ -1,6 +1,6 @@
 # Tryouts: a quick place for Python
 
-Status: approved by the owner on 2 January 2027, as it was proposed. Its mockup is not approved yet, and nothing of it is built. It
+Status: approved by the owner on 2 January 2027, as it was proposed, and its mockup with it. Nothing of it is built yet. It
 comes on top of `2026-12-13-toft-design.md` and `2027-01-01-after-the-rebuild-design.md`. What the owner decided is marked *(owner)*;
 the rest are calls of its writer.
 
@@ -90,7 +90,7 @@ it is and is linked. B alone was the way to go if decision 1 had been a no.
 ### The page
 
 A tab of Projects, as Scratch is a tab of Queries, since a project is what a tryout most often becomes. Every letter after G is taken, so its
-key is **G**, then **D T** *(call)*. Its mockup has seven boards (https://claude.ai/artifact/SjZcnG6VfwBKUHa5vCd58t, private); it is built once the owner approved them (ticket 199).
+key is **G**, then **D T** *(call)*. Its mockup has seven boards (https://claude.ai/artifact/SjZcnG6VfwBKUHa5vCd58t, private), approved *(owner, 2 January 2027)*.
 
 - **On the left** the tryouts, the last used first. **On the right** the file, and under it what it printed.
 - **Ctrl+Enter** runs it, as it does a statement: the text as it stands at that moment. What it prints comes as it is printed. **Stop** ends it.
@@ -102,6 +102,17 @@ key is **G**, then **D T** *(call)*. Its mockup has seven boards (https://claude
 - **Files** that it wrote to `outputs/` stand under what it printed.
 - **New** is one press, and an empty tryout that is left is not kept.
 
+**What the boards settled** *(owner)*:
+
+- **The keys:** Alt+N a new tryout, Alt+Q find, Ctrl+Enter run, Alt+C stop, Alt+O open in VS Code, Alt+Y add the missing package and run again,
+  Alt+K make it a project, Alt+E write it up, Del throw away.
+- **The list** stands in groups by day (Today, Yesterday, Older). Under each name are its packages and what it became: "now a project".
+- **Over the file** stand three lines: Packages, Login, Rows to work on. The block in the file is folded to one line that counts its packages.
+- **The offer of a missing package** has the package's name in a field and says that it may run code of its own as it is installed.
+- **The first one:** the empty page has the cursor in the file, says that toft can't be used in it, and names the notebook and Scratch for what it is not.
+- **A login of production** has a line of warning over the file for as long as it is picked.
+- **The ways out** stand under what was printed, after a failed run too, with *Throw away* at the other end.
+
 ### A run
 
 - It has the clean environment of a project's task: none of toft's variables, no toft on its path, only approved logins. This prevents
@@ -112,8 +123,10 @@ key is **G**, then **D T** *(call)*. Its mockup has seven boards (https://claude
 
 ### Kept, or thrown away
 
-- **Make it a project:** a project of kind `experiment` with the file, its packages as dependencies, and its `inputs/`. It asks for the name.
-- **Write it up:** a document with the code, its packages, and what the last run printed, to say what was learned. What looks like a login is
+- **Make it a project:** a project of kind `experiment` with the file, its packages as dependencies, and its `inputs/`. It asks for the name,
+  and lists what goes into it and that a login does not.
+- **Write it up:** a document with the code, its packages, and what the last run printed, to say what was learned. It asks for the
+  title and for what was learned, and the code and the output can each be left out. What looks like a login is
   hidden first, as everywhere.
 - **Throw away:** into the trash, for 30 days as a note of the Notepad *(call: storage's own trash keeps 7)*. With Undo.
 - A tryout that was kept stays in the list, with a link to what it became.
