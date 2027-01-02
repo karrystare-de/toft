@@ -176,7 +176,9 @@ address for good, stop the console and delete `console.json`.
   things and the words on what asks twice; one that changes something only when a param asks it to says which ("reads;
   --repair changes"). `Alt`+`Q` finds one by its name, a kit's subject, what its module is about, or
   its help; `Enter` opens the first. Above it are the level's presets, the one that ran last first,
-  with what each asks for and how it went, and the operations that were used lately.
+  with what each asks for and how it went, and the operations that were used lately. Each line of a
+  list has a menu (`⋯`, or `Alt`+`U` while the line has the focus): open it, copy how to call it
+  (`Alt`+`G`), pin its page (`Alt`+`P`), and for a kit get it as a zip.
 - **An operation's page** is a form of its params, with the command line's defaults, rules and
   names, each beside the flag or the word it is there (`--kind`, `SCOPE`). It opens at its first
   field. A wrong or missing
@@ -207,6 +209,23 @@ address for good, stop the console and delete `console.json`.
   (`dataset.fetch_all`), in a notebook, one that opens your editor in a terminal. So does a kit that
   toft can't call yet: its page has the command that runs it by itself, and the kits on the same
   subject that have a form.
+- **A kit for another computer**: **Get as zip** (`Alt`+`B`), on the kit's page and in the menu of its
+  line, for every kit and utility. There are three sizes. **The tool alone** needs uv there, and is one file for
+  Windows and Linux; **with uv** downloads the rest there; **with everything** needs no internet there.
+  Each says how large it gets, and beside the button stands what has to be downloaded first. What you
+  picked last stands there the next time, for every kit and in every level; the first time it is *with
+  uv* for Windows. The browser saves the zip. Until it is made the page shows what comes and how much
+  of it, and **Stop it** (`Alt`+`C`) ends that; what came whole stays for the next time. Elsewhere in
+  the console it goes on, and a notice says when the file is saved. It goes on too when you reload or
+  close the tab: then a notice names the kit, and **Save it** in it saves the zip, as no page saves a
+  file by itself that it was not asked for. On the kit's own page **Save it again** does that. While one is
+  made, another one that needs a download waits, and the tool alone does not. The kit's page then has the
+  lines to type on the other computer: **Copy these lines** (`Alt`+`Y`). When
+  the download fails, it says why, and offers the size that needs none. Behind a proxy, `HTTPS_PROXY` has to be
+  set where the console was started: `toft toolkit doctor --network` looks at its own terminal's.
+  toft keeps each zip for 7 days. The kit's page gives it again, and under the list of tools stand all
+  that the level has, each with its last day, **Save again** and **Delete** (`Del`), which asks first.
+  The settings file in a zip holds names and no values (see [toolkit](../../../plugins/toolkit/README.md)).
 - **Artifacts** (screen 29) lists what the level keeps, and personal's beside it, read-only in a
   tenant. Filter by type, kind, stage, level, status, tag, date, text or a broken link, pick the
   columns, sort by one, and **save the view** by a name; a pinned view is in Ctrl+K too. Five views
@@ -1786,6 +1805,10 @@ Under `/api/`, all JSON. An answer has the operation's `warnings`; a failure is
 | `GET …/runs/RUN_ID` (its `asks_for`), `…/command` | `runs.kept`: the call as a command |
 | `GET …/presets`, `…/presets/NAME` | `runs.presets`, `runs.preset_show` |
 | `GET …/tools` | `toolkit.list`: every operation and kit, with its tier, whether it asks first, and why it has no form |
+| `GET …/zips`, `GET …/kits/KIT/sizes` | `toolkit.zips`: those that the level has, and the one that is `making`; `toolkit.zip_sizes`. No run |
+| `POST …/zips` | `toolkit.zip` of a `kit`, in a `size` and for a `system`, started: its call is followed as each is, and Stop is `…/runs/RUN_ID/cancel`. `once`: the word of its page for it |
+| `GET …/zips/ID`, `…/zips/ID/file` | `toolkit.zip_open`: whether it is there and whole, asked before the browser saves it; the file, as a download with its own name |
+| `POST …/zips/ID/delete` | `toolkit.zip_delete` |
 | `POST …/presets` | `runs.preset_save`, of a run (`run_id`) or of a form (`operation`, `params`): then `problems` when one is wrong, and nothing is saved. `replace` takes a name that is there |
 | `GET …/presets/NAME/run`, `POST` the same | `runs.kept` for the form; `runs.preset_run`, for the preset as the form showed it (`saved_at`) |
 | `GET …/commands`, `…/commands/OPERATION` | none: the operations a page may run, and one's form |
@@ -1939,6 +1962,8 @@ It is for the console's own page, which is built with it, and changes with it.
 | `FORM_TOO_LARGE` | A form holds more than 1 MiB, so it was not sent. Make the call in Python, or put the data in a file. |
 | `FILE_NOT_SENT` | The page was left or its connection dropped while it sent a file: nothing of it was kept. Send it again. When it says that the file may be there, all of it had gone before the connection broke: look for it first. |
 | `NO_PREVIEW` | The browser shows no file of this type here, whatever its name says. Download it. |
+| `FILE_GONE` | The file was deleted just as the page was to get it. Load the page again. |
+| `ZIP_NOT_FOUND`, `ZIP_NOT_WHOLE` | The seven days of a kit's zip are over, it was deleted, or a program changed it. **Get as zip** on the kit's page makes it again. |
 | `DESCRIPTION_CHANGED`, `GOAL_CHANGED`, `NOTE_CHANGED` | The text is another one than when you began: the form shows it. Save yours over it, or discard yours. |
 | `DRAFT_STALE` | Another page typed there meanwhile: the page shows both, and you pick one. |
 | `INVALID_REQUEST`, `METHOD_NOT_ALLOWED`, `BODY_TOO_LARGE` | The request is none that the page of this toft makes. |

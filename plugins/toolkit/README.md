@@ -128,7 +128,8 @@ Python and packages, so it needs the network the first time.
 
 ### A kit as a zip, for seven days
 
-When you only want the zip, and no scope to put it in:
+When you only want the zip, and no scope to put it in. In the console it is **Get as zip** (`Alt`+`B`) on
+the kit's page, and the browser saves the file. In a terminal:
 
 ```sh
 toft toolkit zip csvdoctor                                  # with uv, for this computer's system
@@ -155,8 +156,8 @@ toft toolkit zip-delete csvdoctor-box-windows.zip           # before its last da
 - **What it is made from** is kept in the cache that bundles use, and each part is compared with its
   hash before it goes into a zip: one that is damaged is downloaded again, and one that a program
   changes while the others still come ends the call (`PART_CHANGED`). `Ctrl`+`C` in its terminal leaves
-  no half zip, and the parts that came whole stay, so the next call goes on from there. So does Cancel
-  in the console, for a zip that was asked for there: `toft runs cancel` in another terminal can't
+  no half zip, and the parts that came whole stay, so the next call goes on from there. So does **Stop it**
+  on the kit's page, for a zip that was asked for there: `toft runs cancel` in another terminal can't
   stop one. One call at a time builds from the cache. A second one waits, and says so.
 - **The sizes are about right**, and nothing is asked of the network for them: the packages' size is
   that of toft's own `uv.lock`, and a package it does not know makes it `at least`.

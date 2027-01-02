@@ -7612,6 +7612,13 @@ storage, runs the process, and storage puts the repaired file in `clean`.
     moved: a zip that is being read stays until the next cleaning.
   - What is on its way lies in `part/` of the cache, with a word on how far it is (`making.json`), which
     `toolkit.zips` gives the page. Each download is a program of its own that ends with the call.
+  - **In the console** *(ticket 154)* it is **Get as zip** on a kit's page and in the menu of its line in the list. The
+    page asks `toolkit.zip` as a started call, so it goes on without the page; the page that asked hands the file to
+    the browser once it is there. Another page, or the same one after a reload, says by a notice that the zip of that
+    kit is there, and its one button saves it: nothing is handed over by itself *(call)*, as a file that comes with no
+    click is one that nobody expects. The page of that kit needs no notice: it has **Save it again**. The size and the system that were picked
+    last are kept with how personal's screens were left, for every level, as it is about the other computer and not
+    about a tenant *(call)*. Delete asks, and has no Undo: what takes it back is making it again *(call)*.
 - **The tool catalog *(owner)*.** The console's Tools screen lists every operation
   (`Dispatcher.operations`) and every kit, each with a run form built from its typed params
   (`params.describe`), and the presets saved for it (see "Runs"). Only kits that fit a
@@ -10115,8 +10122,9 @@ key. A button says its act, not its key.
 - **What ends, deletes, discards or replaces something asks, or leaves an Undo**, at the first press:
   its letter is a harmless act's on another page. `HARMS` in that file names these acts, and a test
   presses each. What does neither has no key: empty the trash, prune backups, uninstall from a runtime,
-  undo a run on its own page, format or build a project, start a form over. Alt+C ends at once only what reads:
-  a job that looks through a table, a cursor.
+  undo a run on its own page, format or build a project, start a form over. Alt+C ends at once only what loses nothing
+  by it: what reads (a job that looks through a table, a cursor), and the zip of a kit that is being made, whose
+  parts that came whole stay for the next one *(ticket 154)*.
 - **No box takes a yes for half a second** after what it asks can be read, by its key or by a click: the
   second of two quick presses was no answer. It counts anew when a dry run has said what it would do, and
   when a second question comes. A form that something was typed in has been read *(call)*.
@@ -12528,7 +12536,8 @@ Each catalog answers one question.
 
 - **Tools: what can I run?** Every operation and every kit, each with a run form built from
   its typed params, and saved presets (see "Runs"). A kit gets its form once the toolkit plugin
-  gives it its interface; until then the screen shows how to run it by hand.
+  gives it its interface; until then the screen shows how to run it by hand. Each kit can be had as a
+  zip for another computer *(ticket 154, see "The toolkit plugin")*, and each line of the list has a menu.
 - **Lakes: what data do I hold?** As built (see "Dataset").
 - **Queries:** saved queries with revisions (see "query").
 - **Knowledge base, library and designs:** see above.

@@ -847,7 +847,10 @@ aside.commands { width: 280px; gap: 4px; }
 .tools th:nth-child(1) { width: 27%; }
 .tools th:nth-child(3) { width: 17%; }
 .tools th:nth-child(4) { width: 11%; }
-aside.of-operation { width: 260px; }
+.tools th:nth-child(5) { width: 52px; }
+.tools td:last-child { text-align: right; }
+.tools [aria-expanded=true] > .in-row { display: none; } /* its menu is there, with a key of its own in that place */
+aside.of-operation { width: 300px; }
 .of-operation .grow { flex-basis: 120px; }
 .of-operation .recent { gap: 6px; }
 
@@ -1238,6 +1241,38 @@ div.to-add { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px
   .printed hr { border: 0; border-top: 1px solid var(--line-strong); }
 }
 @page document { margin: 18mm 16mm; @bottom-right { content: counter(page) ' / ' counter(pages); color: var(--muted); font: 8pt Inter, system-ui, sans-serif; } }
+
+/* the zips of kits */
+.zip-card, .zip-card .stack { gap: 9px; }
+.zip-sizes { display: flex; flex-direction: column; overflow: clip; border: 1px solid var(--line); border-radius: 7px; }
+.zip-pick { display: flex; align-items: flex-start; gap: 9px; padding: 7px 10px; border-top: 1px solid var(--line-soft); cursor: pointer; }
+.zip-pick:first-child { border-top: 0; }
+.zip-pick:hover { background: var(--hover); }
+.zip-pick.is-on { background: var(--picked); }
+.zip-pick.is-on .muted { color: var(--ink-2); }
+.zip-pick input { flex: none; width: 14px; height: 14px; margin: 3px 0 0; accent-color: var(--accent); }
+.zip-pick > .grow { min-width: 0; }
+.zip-pick:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+.zip-size { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.zip-steps { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.zip-steps li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.zip-steps .grow { flex: 1 1 0; min-width: 0; }
+.zip-steps .bar { flex-basis: 100%; width: calc(100% - 22px); height: 4px; margin-left: 22px; }
+.zip-mark { flex: none; width: 14px; color: var(--muted); text-align: center; }
+.is-done > .zip-mark { color: var(--good-ink); }
+.zip-there { margin: 0; padding: 8px 10px; border-radius: 6px; background: var(--soft); font: 11.5px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.zip-ready { padding-bottom: 12px; border-bottom: 1px solid var(--line-soft); }
+.zip-others { display: flex; flex-direction: column; gap: 6px; padding-top: 9px; border-top: 1px solid var(--line-soft); }
+.zip-others > ul { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.zip-others li { display: flex; align-items: center; gap: 8px; }
+.zip-others li > .grow { min-width: 0; }
+.zip-going { position: sticky; bottom: 0; z-index: 10; gap: 8px; padding: 10px 14px; } /* however long the list above it is */
+.zip-going > .bar { height: 4px; }
+.zips-kept { gap: 7px; }
+.zip-kept { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.zip-kept > .mono { overflow-wrap: anywhere; }
+.zip-kept > .confirm { flex-basis: 100%; }
+.tool-menu > .button { display: flex; width: 100%; min-height: 30px; padding: 5px 10px; color: var(--ink); text-align: left; white-space: normal; }
 
 /* a file on its way into the library, on any page */
 .copying progress { width: 100%; height: 8px; accent-color: var(--accent); }

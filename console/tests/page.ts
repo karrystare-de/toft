@@ -41,6 +41,7 @@ import { forgetSecond } from '../src/moment'
 import { forgetCapture } from '../src/screens/inbox/capturing'
 import { forgetUnderWay } from '../src/screens/inbox/underway'
 import { forgetHeld } from '../src/screens/vault/clipboard'
+import { forgetZips } from '../src/screens/tools/zips'
 import { foundIn } from '../src/shell/findings'
 import { forgetForms } from '../src/keptforms'
 import { forgetPicks } from '../src/screens/inbox/sorting'
@@ -109,6 +110,7 @@ const NOTHING: Record<string, object> = {
   '/commands': { operations: [] },
   '/presets': { presets: [] },
   '/tools': { operations: [] },
+  '/zips': { zips: [], making: null, warnings: [] },
   '/storage/scopes': { scopes: [], personal: [], trash: { entries: 0, bytes: 0, oldest: null, trash_days: 7 }, left: 0 },
   '/storage/doctor': { look: null },
   '/storage/backups': { backups: [], dir: '/home/me/.toft-backups', keep_last: 10 },
@@ -356,6 +358,7 @@ export class ShownPage {
     if (answer === undefined && name.endsWith('/unlinked')) answer = { why: null, read_only: false, documents: [], more: false }
     if (answer === undefined && name.endsWith('/broken_links')) answer = { edit: -1, places: [], more: 0 }
     if (answer === undefined && /^\/api\/levels\/[^/]+\/names\//.test(name)) answer = NO_NAMES
+    if (answer === undefined && /\/kits\/[^/]+\/sizes$/.test(name)) answer = { sizes: [] }
     if (answer === undefined && name.includes('/made-from/')) answer = { original: null }
     if (answer === undefined && name.includes('/initiatives/of/')) answer = { initiatives: [] }
     if (answer === undefined && name.startsWith('/api/global/levels/')) answer = NOTHING['/api/global']
@@ -564,6 +567,7 @@ export function close(): void {
   backs.clear()
   forgetForms()
   forgetPicks()
+  forgetZips()
   forgetUnsent()
   meant()
   forgetCalls()

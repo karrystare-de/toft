@@ -2,6 +2,7 @@
 // name, and every kit, which is one too.
 import { shallowRef } from 'vue'
 import { get, inLevel } from '../../api'
+import { start } from '../../levels'
 import { folded } from '../../marks'
 import { usePoll } from '../../poll'
 import { useKept } from '../../visits'
@@ -35,6 +36,13 @@ export function useTools(level: () => string) {
 export const isAlone = (tool: Tool): boolean => groupOf(tool) === ALONE
 export const shortOf = ({ name }: Pick<Tool, 'name'>): string => name.slice(name.indexOf('.') + 1)
 export const isKit = (tool: Tool): boolean => [KITS, ALONE].includes(groupOf(tool))
+
+/** The words that start one, as they are typed; its params come after them. */
+export function callOf(level: string, { name, no_form: no }: Tool): string {
+  const inTerminal = `${start.value?.toft ?? 'toft'} --tenant ${level} `
+  if (!no?.how) return inTerminal + name.replace('.', ' ')
+  return no.where === 'terminal' ? inTerminal + no.how : no.how
+}
 
 /** What the list may be narrowed to (`does`). */
 export const DOES_IT: Record<string, (tool: Tool) => boolean> = {

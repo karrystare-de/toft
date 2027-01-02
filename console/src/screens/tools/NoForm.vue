@@ -9,7 +9,7 @@ import { pageIn, start } from '../../levels'
 import { tell, tellFailure } from '../../notices'
 import { visible } from '../../text'
 import { groupOf, screenFor } from './groups'
-import { isAlone, isKit, shortOf, type Tool } from './tools'
+import { callOf, isAlone, isKit, shortOf, type Tool } from './tools'
 
 const props = defineProps<{ level: string; tool: Tool; tools: Tool[] }>()
 const where = computed(() => props.tool.no_form?.where ?? '')
@@ -17,10 +17,7 @@ const TITLES: Record<string, string> = {
   alone: 'This kit has no form yet', python: 'This one starts in Python', terminal: 'This one starts in a terminal', runs: 'This one starts from a run or a preset',
 }
 /** The words that start it, as they are typed. */
-const typed = computed(() => {
-  const how = props.tool.no_form?.how ?? null
-  return where.value === 'terminal' && how ? `${start.value?.toft ?? 'toft'} --tenant ${props.level} ${how}` : how
-})
+const typed = computed(() => (props.tool.no_form?.how ? callOf(props.level, props.tool) : null))
 const inFolder = computed(() => where.value === 'terminal' && (start.value?.toft ?? 'toft') !== 'toft')
 /** The screen that shows a saved query's rows. */
 const queries = computed(() => (where.value === 'python' && groupOf(props.tool) === 'query' ? screenFor('query') : null))

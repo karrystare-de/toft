@@ -173,7 +173,7 @@ def render(tool: str, notes: str) -> str:
         "   | Mode | Linux | Windows |",
         "   |---|---|---|",
         f"   | slim | `uv run {script.name}` | `uv run {script.name}` |",
-        "   | box, package | `./run.sh` | `run.cmd` |",
+        r"   | box, package | `./run.sh` | `.\run.cmd` |",
         "",
         "   Add flags after the command, for example `./run.sh --all` or "
         f"`uv run {script.name} --json`.",
@@ -489,7 +489,7 @@ def render_utility(name: str, notes: str) -> str:
         "",
         "2. Copy the zip to the machine, unzip it (on Linux with `unzip` or `tar`).",
         "3. Fill in `.env` if the defaults do not suit you (see Settings).",
-        "4. Run it: `uv run " + script.name + "` (slim), `./run.sh` (Linux) or `run.cmd` "
+        "4. Run it: `uv run " + script.name + "` (slim), `./run.sh` (Linux) or `.\\run.cmd` "
         "(Windows), with the arguments below.",
         "",
     ]

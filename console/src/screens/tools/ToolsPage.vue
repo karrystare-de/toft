@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // Screen 26: everything toft can do, the presets to run, and what ran lately. A module, a subject
-// or a word opens a table of what is found; an operation's form is a page of its own.
-import { computed, shallowRef, useTemplateRef, watch } from 'vue'
+// or a word opens a table of what is found; an operation's form is a page of its own. Under either, the
+// zips of kits that toft still has.
+import { computed, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import ChoiceRow, { type Choice } from '../../components/ChoiceRow.vue'
 import EmptyState from '../../components/EmptyState.vue'
@@ -9,11 +10,14 @@ import KeyButton from '../../components/KeyButton.vue'
 import KeyHint from '../../components/KeyHint.vue'
 import MarkedText from '../../components/MarkedText.vue'
 import ShapeIcon from '../../components/ShapeIcon.vue'
+import { copyText } from '../../copy'
 import { useFilters } from '../../filters'
 import { followLost } from '../../focus'
-import { useFilterKey } from '../../keys'
+import { focusedNow, useFilterKey, useKey } from '../../keys'
 import { labelOf, notActive, pageIn, withQuery } from '../../levels'
 import { marked, wordsOf } from '../../marks'
+import { attempt, tell } from '../../notices'
+import { inRow, rowOf } from '../../rows'
 import { visible } from '../../text'
 import { useKept } from '../../visits'
 import { PLACES } from '../search/form'
@@ -21,8 +25,11 @@ import SafetyPill from '../search/SafetyPill.vue'
 import SafetySign from './SafetySign.vue'
 import { ABOUT, ALONE, grouped, groupOf, labelOfGroup, screenFor } from './groups'
 import PresetCards from './PresetCards.vue'
-import { DOES_IT, isAlone, isKit, matching, shortOf, type Tool, useTools } from './tools'
+import KeptZips from './KeptZips.vue'
+import RowMenu from './RowMenu.vue'
+import { callOf, DOES_IT, isAlone, isKit, matching, shortOf, type Tool, useTools } from './tools'
 import UsedLately from './UsedLately.vue'
+import { asLast, getZip, wantSizes } from './zips'
 
 const props = defineProps<{ level: string }>()
 const router = useRouter()
@@ -88,6 +95,40 @@ async function openFirst(): Promise<void> {
   await pick({ text: text.value.trim() }, filters.value.text ? 'replace' : 'push') // for Back, however soon Enter came
   await router.push(to(first))
 }
+/** The tool whose line has the focus: its keys do what its menu does. */
+const focusedTool = (): Tool | undefined => {
+  const row = rowOf(focusedNow())
+  return row && table.value?.contains(row) ? rows.value.find(({ name }) => name === row.dataset.row) : undefined
+}
+const open = (tool: Tool) => router.push(to(tool))
+const ONLY_KITS = { hint: 'Only a kit runs without toft.' }
+function get(tool: Tool | undefined): void {
+  if (!tool) return
+  if (!isKit(tool)) return tell(`${visible(tool.name)} is no kit.`, ONLY_KITS)
+  void getZip(props.level, asLast(shortOf(tool)), () => open(tool))
+}
+function pickSize(tool: Tool): void {
+  wantSizes(props.level, shortOf(tool))
+  void open(tool)
+}
+async function copyCall(tool: Tool | undefined): Promise<void> {
+  const call = tool && callOf(props.level, tool)
+  if (call && await attempt(() => copyText(call, 'it', `Here it is, to select: ${call}`))) tell(`Copied: ${call}`, { hint: 'What it takes comes after it: --help says that.' })
+}
+useKey(() => (front.value ? undefined : 'getZip'), () => get(focusedTool()), {
+  enabled: () => !!focusedTool(), refuse: () => { tell('Stand on a kit first.', ONLY_KITS); return true }, spare: true,
+  does: () => 'Get the kit of a line as a zip, as the last one',
+})
+useKey(() => (front.value ? undefined : 'copyCall'), () => void copyCall(focusedTool()), { enabled: () => !!focusedTool(), does: () => 'Copy how the tool of a line is called' })
+/** The one that has its menu open. */
+const menuOf = ref<string | null>(null)
+function closeMenu(back: boolean): void {
+  const its = table.value?.querySelector<HTMLElement>('[aria-expanded=true]')
+  menuOf.value = null
+  if (back) its?.focus()
+}
+const more = inRow('menu')
+useKey(() => (front.value ? undefined : 'menu'), more.press, more)
 const moduleAt = (id: string) => withQuery(pageIn(props.level, 'tools'), { of: id, ...(filters.value.does ? { does: filters.value.does } : {}) })
 </script>
 
@@ -142,13 +183,17 @@ const moduleAt = (id: string) => withQuery(pageIn(props.level, 'tools'), { of: i
       <ChoiceRow v-if="subjects.length" v-model="about" name="Subject" act="subject" :choices="subjects" chips named />
       <div v-if="rows.length" class="scroll">
         <table ref="table" class="tools" aria-label="Operations">
-          <thead><tr><th scope="col">Name</th><th scope="col">What it does</th><th scope="col">Safety</th><th scope="col">Runs in</th></tr></thead>
+          <thead><tr><th scope="col">Name</th><th scope="col">What it does</th><th scope="col">Safety</th><th scope="col">Runs in</th><th scope="col"><span class="hidden">More</span></th></tr></thead>
           <tbody>
             <tr v-for="tool in rows.slice(0, most)" :key="tool.name" :data-row="tool.name">
               <td><RouterLink class="mono strong" :to="to(tool)"><MarkedText :pieces="marked(tool.name, words)" /></RouterLink></td>
               <td><MarkedText :pieces="marked(tool.help, words)" /></td>
               <td><span v-if="isAlone(tool)" class="pill is-quiet">no form yet</span><SafetyPill v-else :of="tool" /></td>
               <td>{{ isAlone(tool) ? 'uv, by hand' : PLACES[tool.in].in }}</td>
+              <td class="pop">
+                <KeyButton in-row="menu" small :label="`Menu of ${visible(tool.name)}`" :aria-expanded="menuOf === tool.name" @press="menuOf = menuOf === tool.name ? null : tool.name">⋯</KeyButton>
+                <RowMenu v-if="menuOf === tool.name" :level="level" :tool="tool" @close="closeMenu" @open="open(tool)" @get="get(tool)" @sizes="pickSize(tool)" @copy="copyCall(tool)" />
+              </td>
             </tr>
           </tbody>
         </table>
@@ -161,6 +206,7 @@ const moduleAt = (id: string) => withQuery(pageIn(props.level, 'tools'), { of: i
         <span>Try the name of a file type or a system, or look through all modules.</span>
       </EmptyState>
     </template>
+    <KeptZips v-if="kits" :level="level" />
     <p v-if="!tools && !failure" class="muted">Asking for the operations of {{ name }}…</p>
   </section>
 </template>
